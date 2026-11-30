@@ -3,7 +3,12 @@
     "details": [
       {
         "appIDs": ["9874VXC222.com.g8ts.ios.LCDK"],
-        "components": [{ "/": "/*" }]
+        "components": [
+          { "/": "/admin", "exclude": true },
+          { "/": "/admin/*", "exclude": true },
+          { "/": "/api/admin/*", "exclude": true },
+          { "/": "/*" }
+        ]
       }
     ]
   }
