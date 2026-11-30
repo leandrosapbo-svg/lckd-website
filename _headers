@@ -1,3 +1,10 @@
+# Universal Links (iOS) and App Links (Android) for the LCKD app: both must be served as JSON, with no redirect.
+# The Apple file has no extension, so its type has to be set here.
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+/.well-known/assetlinks.json
+  Content-Type: application/json
+
 /admin/*
   X-Robots-Tag: noindex, nofollow
   X-Frame-Options: DENY

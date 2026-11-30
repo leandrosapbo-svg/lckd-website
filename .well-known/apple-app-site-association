@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["9874VXC222.com.g8ts.ios.LCDK"],
+        "components": [{ "/": "/*" }]
+      }
+    ]
+  }
+}

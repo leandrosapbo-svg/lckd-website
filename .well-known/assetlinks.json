@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.g8ts.android.LCDK",
+      "sha256_cert_fingerprints": ["14:38:BA:80:5D:31:FD:E2:89:40:C7:11:19:CD:A3:94:57:D7:C7:8F:55:30:84:AC:0E:D9:7C:29:B8:20:75:18"]
+    }
+  }
+]
