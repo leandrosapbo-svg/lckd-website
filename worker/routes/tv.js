@@ -23,7 +23,9 @@ const TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'miss', 'eng', 'prof']);
 
 // "OMAR KHALID" / "omar khalid" -> "Omar" (all-caps and all-lowercase names are tidied; names in other scripts are left as they are)
 export function firstName(full) {
-  const words = String(full || '').trim().split(/\s+/).filter(Boolean);
+  // ClassPass guests are booked as "[Class Pass] Fiona Smith": drop that tag and any other [tag] or (note) first
+  const plain = String(full || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/[[\]()]/g, ' ');
+  const words = plain.trim().split(/\s+/).filter(Boolean);
   const word = words.find((w) => !TITLES.has(w.toLowerCase().replace(/\.$/, ''))) || words[0] || '';
   const tidy = word.length > 1 && (word === word.toUpperCase() || word === word.toLowerCase()) ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word;
   return tidy.slice(0, 24);
