@@ -18,9 +18,13 @@ import { ingestTokenOk } from '../lib/token.js';
 
 const MAX_STUDENTS = 60;
 
+// Titles that come before the real first name in some bookings ("Dr. Sara Ali" -> Sara)
+const TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'miss', 'eng', 'prof']);
+
 // "OMAR KHALID" / "omar khalid" -> "Omar" (all-caps and all-lowercase names are tidied; names in other scripts are left as they are)
 export function firstName(full) {
-  const word = String(full || '').trim().split(/\s+/)[0] || '';
+  const words = String(full || '').trim().split(/\s+/).filter(Boolean);
+  const word = words.find((w) => !TITLES.has(w.toLowerCase().replace(/\.$/, ''))) || words[0] || '';
   const tidy = word.length > 1 && (word === word.toUpperCase() || word === word.toLowerCase()) ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word;
   return tidy.slice(0, 24);
 }
