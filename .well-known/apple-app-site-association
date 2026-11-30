@@ -7,7 +7,12 @@
           { "/": "/admin", "exclude": true },
           { "/": "/admin/*", "exclude": true },
           { "/": "/api/admin/*", "exclude": true },
-          { "/": "/*" }
+          { "/": "/" },
+          { "/": "/app" }, { "/": "/app/*" },
+          { "/": "/get" }, { "/": "/get/*" },
+          { "/": "/prices" }, { "/": "/prices/*" },
+          { "/": "/schedule" }, { "/": "/schedule/*" },
+          { "/": "/terms" }, { "/": "/terms/*" }
         ]
       }
     ]
