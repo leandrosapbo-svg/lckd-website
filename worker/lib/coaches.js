@@ -26,11 +26,12 @@ const SCHEMA = [
     created_at TEXT NOT NULL,
     deleted_at TEXT,
     deleted_by TEXT,
-    edited_at TEXT
+    edited_at TEXT,
+    edited_by TEXT
   )`,
   'CREATE INDEX IF NOT EXISTS comments_by_pid ON comments (pid, created_at)',
   // The earlier version of a note, saved every time its author edits it (so nothing is ever lost).
-  // (A database created before notes could be edited gets the edited_at column from migrateComments in lib/comments.js.)
+  // (A database created before notes could be edited gets the edited_at / edited_by columns from migrateComments in lib/comments.js.)
   `CREATE TABLE IF NOT EXISTS comment_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     comment_id INTEGER NOT NULL,

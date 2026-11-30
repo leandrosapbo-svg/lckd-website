@@ -4,28 +4,37 @@
 // So a "deleted" note is only hidden (deleted_at / deleted_by are filled in); the row stays in the database.
 // A student is identified by their private id (pid). Do not rotate SESSION_SECRET: the pids would change and every
 // note would lose its student.
-// A note can be edited by its author; the earlier version is kept in comment_history.
+// A note can be edited by its author, and by the owner (who can also hide any note). The earlier version is always kept
+// in comment_history, and when someone other than the author edits, the note shows who (edited_by = that person's name).
 
 import { ensureSchema, normEmail } from './coaches.js';
 
-// Databases made before notes could be edited have no edited_at column. SQLite cannot "add a column if missing", so
-// look first. This runs once per Worker instance and only for the notes code, so a problem here can never stop
-// anybody from signing in (sign-in only needs ensureSchema).
+// Databases made before notes could be edited have no edited_at column (and before the owner could edit, no edited_by).
+// SQLite cannot "add a column if missing", so look first. This runs once per Worker instance and only for the notes
+// code, so a problem here can never stop anybody from signing in (sign-in only needs ensureSchema).
 let ready = null;
-let editable = true; // false if the edited_at column could not be added: notes still work, only editing is switched off
-async function migrateComments(env) {
-  const info = await env.DB.prepare('PRAGMA table_info(comments)').all();
-  if ((info.results || []).some((c) => c.name === 'edited_at')) return;
+let editable = true;    // false if edited_at could not be added: notes still work, only editing is switched off
+let editorKnown = true; // false if edited_by could not be added: authors still edit their own notes, the owner cannot edit other people's
+async function addColumn(env, name) {
   try {
-    await env.DB.prepare('ALTER TABLE comments ADD COLUMN edited_at TEXT').run();
+    await env.DB.prepare('ALTER TABLE comments ADD COLUMN ' + name + ' TEXT').run();
   } catch (e) {
     if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; // another instance got there first
   }
 }
+async function migrateComments(env) {
+  const info = await env.DB.prepare('PRAGMA table_info(comments)').all();
+  const have = new Set((info.results || []).map((c) => c.name));
+  let at = have.has('edited_at'), by = have.has('edited_by');
+  if (!at) { try { await addColumn(env, 'edited_at'); at = true; } catch (e) { at = false; } }
+  if (!by) { try { await addColumn(env, 'edited_by'); by = true; } catch (e) { by = false; } }
+  editable = at;
+  editorKnown = by;
+}
 function ensureComments(env) {
   if (!ready) {
     ready = ensureSchema(env)
-      .then(() => migrateComments(env).then(() => { editable = true; }, () => { editable = false; }))
+      .then(() => migrateComments(env).catch(() => { editable = false; editorKnown = false; }))
       .catch((e) => { ready = null; throw e; });
   }
   return ready;
@@ -59,12 +68,13 @@ export function cleanBody(s) {
     .slice(0, MAX_BODY);
 }
 
-// Newest first. viewerEmail / viewerIsOwner decide which notes show a Delete button (your own; the owner may delete any).
+// Newest first. viewerEmail / viewerIsOwner decide which notes show Edit and Delete buttons (your own; the owner may edit
+// and hide any note).
 export async function listComments(env, pid, viewerEmail, viewerIsOwner) {
   await ensureComments(env);
   const me = normEmail(viewerEmail);
   const { results } = await env.DB.prepare(
-    `SELECT id, category, body, author_email, author_name, created_at, ${editable ? 'edited_at' : 'NULL AS edited_at'} FROM comments WHERE pid = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?`
+    `SELECT id, category, body, author_email, author_name, created_at, ${editable ? 'edited_at' : 'NULL AS edited_at'}, ${editorKnown ? 'edited_by' : 'NULL AS edited_by'} FROM comments WHERE pid = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?`
   ).bind(pid, MAX_LIST).all();
   return (results || []).map((r) => {
     const mine = !!me && normEmail(r.author_email) === me;
@@ -75,9 +85,10 @@ export async function listComments(env, pid, viewerEmail, viewerIsOwner) {
       author: r.author_name || String(r.author_email || '').split('@')[0],
       at: r.created_at,
       edited: r.edited_at || null,
+      editedBy: r.edited_by || null,                                   // set only when somebody other than the author edited it
       mine,
-      canEdit: mine && editable,          // only the author edits a note
-      canDelete: mine || !!viewerIsOwner, // the owner may hide any note
+      canEdit: editable && (mine || (!!viewerIsOwner && editorKnown)), // the author, and the owner
+      canDelete: mine || !!viewerIsOwner,                              // the owner may hide any note
     };
   });
 }
@@ -100,17 +111,23 @@ export async function deleteComment(env, { id, pid, byEmail, isOwner }) {
   return !!(r && r.meta && r.meta.changes);
 }
 
-// The author changes the text and/or category of their own note. The earlier version is saved in comment_history
-// first (both statements run together as one transaction). -> true if it was changed, false if it is not theirs,
-// null if editing is switched off because the database could not be upgraded
-export async function editComment(env, { id, pid, category, body, byEmail }) {
+// The author changes the text and/or category of their own note; the owner may do it for any note. The earlier version
+// is saved in comment_history first (both statements run together as one transaction). When somebody other than the
+// author edits, their name goes into edited_by (and goes away again when the author edits it next).
+// -> true if it was changed, false if it is not theirs to change (or is gone), null if editing is switched off because
+// the database could not be upgraded
+export async function editComment(env, { id, pid, category, body, byEmail, byName, isOwner }) {
   await ensureComments(env);
   if (!editable) return null;
   const now = new Date().toISOString();
   const by = normEmail(byEmail);
+  const any = isOwner && editorKnown ? 1 : 0; // 1 = may edit another person's note
+  const name = String(byName || '').trim().slice(0, 80) || by.split('@')[0];
   const [, update] = await env.DB.batch([
-    env.DB.prepare('INSERT INTO comment_history (comment_id, category, body, saved_at) SELECT id, category, body, ? FROM comments WHERE id = ? AND pid = ? AND author_email = ? AND deleted_at IS NULL').bind(now, id, pid, by),
-    env.DB.prepare('UPDATE comments SET category = ?, body = ?, edited_at = ? WHERE id = ? AND pid = ? AND author_email = ? AND deleted_at IS NULL').bind(category, body, now, id, pid, by),
+    env.DB.prepare('INSERT INTO comment_history (comment_id, category, body, saved_at) SELECT id, category, body, ? FROM comments WHERE id = ? AND pid = ? AND (author_email = ? OR ? = 1) AND deleted_at IS NULL').bind(now, id, pid, by, any),
+    editorKnown
+      ? env.DB.prepare('UPDATE comments SET category = ?, body = ?, edited_at = ?, edited_by = CASE WHEN author_email = ? THEN NULL ELSE ? END WHERE id = ? AND pid = ? AND (author_email = ? OR ? = 1) AND deleted_at IS NULL').bind(category, body, now, by, name, id, pid, by, any)
+      : env.DB.prepare('UPDATE comments SET category = ?, body = ?, edited_at = ? WHERE id = ? AND pid = ? AND author_email = ? AND deleted_at IS NULL').bind(category, body, now, id, pid, by),
   ]);
   return !!(update && update.meta && update.meta.changes);
 }

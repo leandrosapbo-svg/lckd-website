@@ -1,7 +1,7 @@
 // Coach notes about a student.
 //   GET  /api/admin/comments?pid=...   the notes + the categories to pick from      (any signed-in person)
 //   POST /api/admin/comments           { action: 'add', pid, category, body }        (a coach signed in with Google)
-//                                      { action: 'edit', pid, id, category, body }   (the author only; the old text is kept)
+//                                      { action: 'edit', pid, id, category, body }   (the author, or the owner; the old text is kept)
 //                                      { action: 'delete', pid, id }                 (the author, or the owner)
 // Every answer carries the student's fresh list of notes.
 
@@ -58,9 +58,10 @@ export async function onRequestPost({ request, env }) {
     if (!Number.isInteger(id) || id < 1) return json({ error: 'Bad note.' }, 400);
     if (!category) return json({ error: 'Pick a category.' }, 400);
     if (!body) return json({ error: 'Write something first.' }, 400);
-    const done = await editComment(env, { id, pid: b.pid, category, body, byEmail: s.email });
+    const isOwner = s.role === 'owner';
+    const done = await editComment(env, { id, pid: b.pid, category, body, byEmail: s.email, byName: s.name, isOwner });
     if (done === null) return json({ error: 'Editing is not available right now. Delete the note and write it again.' }, 503);
-    if (!done) return json({ error: 'You can only edit your own notes.' }, 403);
+    if (!done) return json({ error: isOwner ? 'That note could not be found.' : 'You can only edit your own notes.' }, 403);
     return answer(env, s, b.pid, { ok: true });
   }
 

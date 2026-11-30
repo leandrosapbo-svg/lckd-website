@@ -990,6 +990,7 @@
 
   /* ---------- Coach notes: a summary on the student page, the full list in its own view ---------- */
   // Every coach sees every note. Notes are kept forever (deleting one only hides it; editing keeps the old text).
+  // The author edits their own notes; the owner can edit and hide any (the note then says who edited it).
   var noteState = null; // { pid, cats, list, canWrite, composing, editing (note id or 0), cat }
   var NSUM_CHEV = '<svg class="nchev" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
 
@@ -1042,7 +1043,7 @@
     el.innerHTML = '<button type="button" class="nsum' + (counts.injury ? ' inj' : '') + '" data-notes-open>' +
       '<span class="nsum-top"><b>Coach notes</b><span class="nsum-n">' + list.length + '</span></span>' +
       '<span class="nsum-cats">' + chips + '</span>' +
-      '<span class="nsum-last">“' + esc(preview) + '”<small>' + esc(last.author) + ' · ' + esc(noteWhen(last.at)) + '</small></span>' + NSUM_CHEV + '</button>';
+      '<span class="nsum-last">“' + esc(preview) + '”<small>' + esc(last.author) + ' · ' + esc(noteWhen(last.at)) + (list.some(function (c) { return c.canEdit; }) ? ' · open to edit' : '') + '</small></span>' + NSUM_CHEV + '</button>';
   }
 
   // the student page (summary) or the notes view, whichever is showing
@@ -1095,14 +1096,18 @@
   function noteItem(c) {
     return '<div class="note-item c-' + esc(c.category) + '"><div class="nmeta"><span class="ntag c-' + esc(c.category) + '">' + esc(catLabel(c.category)) + '</span>' +
       '<span class="nwho">' + esc(c.author) + '</span><span class="nwhen">' + esc(noteWhen(c.at)) + '</span>' +
-      (c.edited ? '<span class="nwhen nedited">edited ' + esc(noteWhen(c.edited)) + '</span>' : '') +
-      '<span class="nacts">' +
-      (c.canEdit ? '<button type="button" class="nact" data-note-edit="' + Number(c.id) + '">Edit</button>' : '') +
-      (c.canDelete ? '<button type="button" class="nact" data-note-del="' + Number(c.id) + '">Delete</button>' : '') +
-      '</span></div><p class="nbody">' + esc(c.body) + '</p></div>';
+      (c.edited ? '<span class="nwhen nedited">edited ' + esc(noteWhen(c.edited)) + (c.editedBy ? ' by ' + esc(c.editedBy) : '') + '</span>' : '') +
+      '</div><p class="nbody">' + esc(c.body) + '</p>' +
+      (c.canEdit || c.canDelete
+        ? '<div class="nacts">' +
+          (c.canEdit ? '<button type="button" class="nact" data-note-edit="' + Number(c.id) + '"><span aria-hidden="true">✎</span> Edit</button>' : '') +
+          (c.canDelete ? '<button type="button" class="nact del" data-note-del="' + Number(c.id) + '">Delete</button>' : '') +
+          '</div>'
+        : '') +
+      '</div>';
   }
 
-  // The full notes: add a new one, edit or delete your own (the owner can delete any)
+  // The full notes: add a new one, edit or delete your own (the owner can edit and delete any)
   function fillNotesView() {
     var n = noteState;
     if (!n || !state.open || !state.open.notes) return;
