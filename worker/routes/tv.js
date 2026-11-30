@@ -6,14 +6,14 @@
 //
 //   ?date=YYYY-MM-DD                         the day's classes:  { date, updated, synced, classes: [{ time, kind, booked }] }
 //   ?date=YYYY-MM-DD&time=HH:MM[&kind=Ladies only]   one class:  { ..., students: [{ pid, name, firstClass, birthday, milestone }] }
-//   ?pid=...                                 one student:        { pid, attended, badges: [{ key, icon, title, fresh }] }
+//   ?pid=...                                 one student:        { pid, attended, next: { n, icon, title, togo } | null, badges: [{ key, icon, title, text, fresh }] }
 //
 // Each call stays inside the free plan's 50 lookups per request: the class calls read 2 records, the student call 39.
 
 import { json } from '../lib/auth.js';
 import { getBookings, dohaToday, addDays } from '../lib/data.js';
 import { loadStudent } from '../lib/studentdata.js';
-import { achievementsFor } from '../lib/achievements.js';
+import { achievementsFor, nextMilestone } from '../lib/achievements.js';
 import { ingestTokenOk } from '../lib/token.js';
 
 const MAX_STUDENTS = 60;
@@ -42,8 +42,9 @@ export async function onRequestGet({ request, env }) {
     if (!/^[A-Za-z0-9_-]{8,32}$/.test(pid)) return json({ error: 'Bad student.' }, 400);
     if (env.DEMO !== '1' && !env.BOOKINGS) return json({ error: 'Bookings storage is not set up yet.' }, 503);
     const { profile, rows } = await loadStudent(env, pid, today);
-    const badges = achievementsFor(rows, profile && profile.plan, today).map((a) => ({ key: a.key, icon: a.icon, title: a.title, fresh: a.fresh }));
-    return json({ pid, attended: rows.filter((r) => r.status === 'completed').length, badges });
+    const badges = achievementsFor(rows, profile && profile.plan, today).map((a) => ({ key: a.key, icon: a.icon, title: a.title, text: a.text, fresh: a.fresh }));
+    const attended = rows.filter((r) => r.status === 'completed').length;
+    return json({ pid, attended, next: nextMilestone(attended), badges });
   }
 
   // ---- a day, or one class of it

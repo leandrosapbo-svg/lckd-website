@@ -150,6 +150,13 @@ export function achievementsFor(rows, plan, today) {
   return out;
 }
 
+// The next class-count badge for someone who has finished `attended` classes: { n, icon, title, togo }, or null once
+// they have every one of them. (Used by the studio TV card: "8 classes to go".)
+export function nextMilestone(attended) {
+  const m = MILESTONES.find(([n]) => attended < n);
+  return m ? { n: m[0], icon: m[1], title: m[2], togo: m[0] - attended } : null;
+}
+
 // Their birthday, from the days they were booked on one (the sync marks a booking with bd when that day is their birthday).
 // dates = every such day we saw; returns the one that matters: today, else the nearest from 3 days ago to a week ahead, else null.
 export function pickBirthday(dates, today) {
