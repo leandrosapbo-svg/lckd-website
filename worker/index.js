@@ -12,6 +12,7 @@
 //   GET  /api/admin/student    ?pid=...          one student's history (needs the login cookie)
 //   GET  /api/admin/search     ?q=name or phone  find students (needs the login cookie)
 //   POST /api/admin/ingest     snapshot from the G8TS collector (needs the ingest token)
+//   GET  /api/admin/tv         first names + badges of the students booked in a class, for the studio TV picture (needs the ingest token)
 
 import { json } from './lib/auth.js';
 import { onRequestPost as login } from './routes/login.js';
@@ -24,6 +25,7 @@ import { onRequestOptions as authOptions, onRequestStart as googleStart, onReque
 import { onRequestMe as me, onRequestGet as coachesGet, onRequestPost as coachesPost } from './routes/coaches.js';
 import { onRequestGet as commentsGet, onRequestPost as commentsPost } from './routes/comments.js';
 import { onRequestGet as talksGet, onRequestPost as talksPost } from './routes/talks.js';
+import { onRequestGet as tv } from './routes/tv.js';
 import { wrongAddressRedirect } from './lib/origin.js';
 
 export default {
@@ -51,6 +53,7 @@ export default {
       if (pathname === '/api/admin/me') return request.method === 'GET' ? await me(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/comments') return request.method === 'GET' ? await commentsGet(c) : request.method === 'POST' ? await commentsPost(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/talks') return request.method === 'GET' ? await talksGet(c) : request.method === 'POST' ? await talksPost(c) : json({ error: 'Method not allowed.' }, 405);
+      if (pathname === '/api/admin/tv') return request.method === 'GET' ? await tv(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/coaches') return request.method === 'GET' ? await coachesGet(c) : request.method === 'POST' ? await coachesPost(c) : json({ error: 'Method not allowed.' }, 405);
       return json({ error: 'Not found.' }, 404);
     } catch (e) {
