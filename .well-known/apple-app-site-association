@@ -2,7 +2,7 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["9874VXC222.com.g8ts.ios.LCDK"],
+        "appIDs": ["9874VXC222.com.g8ts.ios.LCDK2"],
         "components": [
           { "/": "/admin", "exclude": true },
           { "/": "/admin/*", "exclude": true },
