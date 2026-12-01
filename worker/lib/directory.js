@@ -26,7 +26,7 @@ export async function loadDirectory(env) {
   const list = [];
   parts.forEach((part) => {
     if (!Array.isArray(part)) return;
-    part.forEach((p) => { if (p && p.p && p.n) list.push(prepare({ pid: p.p, name: p.n, phone: p.t || '', gender: p.g || '' })); });
+    part.forEach((p) => { if (p && p.p && p.n) { const e = prepare({ pid: p.p, name: p.n, phone: p.t || '', gender: p.g || '' }); e.mail = p.m || ''; list.push(e); } });
   });
   cached = { at: Date.now(), list };
   return list;

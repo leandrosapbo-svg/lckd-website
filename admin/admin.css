@@ -514,3 +514,25 @@ input[type=text], input[type=password] {
   * { animation: none !important; }
 }
 .none b { color: var(--cream); font-weight: 600; }
+
+/* LCKD Track: header link + the Track card on the student sheet */
+.icon.trk { position: relative; text-decoration: none; }
+.pbadge.warn { background: var(--warn); }
+.trk-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); padding: 14px 16px; }
+.trk-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trk-top b { font-size: 15px; letter-spacing: 0.02em; }
+.trk-chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--dim); }
+.trk-chip.on { color: #6ee7a0; border-color: #1d5a3a; }
+.trk-line { margin-top: 8px; color: var(--dim); font-size: 14px; line-height: 1.4; }
+.trk-scans { margin-top: 10px; border-top: 1px solid var(--line); }
+.trk-scan { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.trk-scan span:first-child { color: var(--dim); white-space: nowrap; }
+.trk-scan .src { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+.trk-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.trk-btn { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-size: 14px; font-weight: 600; }
+.trk-btn.bad { color: var(--bad); }
+.trk-form { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.trk-form label { font-size: 12px; color: var(--dim); display: block; margin-bottom: 4px; }
+.trk-form input { width: 100%; height: 42px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--black); color: var(--cream); font-size: 16px; }
+.trk-form .wide { grid-column: 1 / -1; }
+.trk-msg { grid-column: 1 / -1; color: var(--bad); font-size: 14px; }

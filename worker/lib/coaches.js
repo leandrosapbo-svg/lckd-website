@@ -55,6 +55,118 @@ const SCHEMA = [
   )`,
   'CREATE INDEX IF NOT EXISTS talks_by_day ON talks (day)',
   'CREATE INDEX IF NOT EXISTS talks_by_pid ON talks (pid, day)',
+
+  // ---- LCKD Track (the members' web app at lckd.qa/you, see lib/you.js and lib/track.js) ----
+  // Which G8TS member a verified email address belongs to. email_hash = keyed hash of the address (never the address),
+  // pid = the member's private id. A coach "unlinking" only fills unlinked_at.
+  `CREATE TABLE IF NOT EXISTS you_accounts (
+    email_hash TEXT PRIMARY KEY,
+    pid TEXT NOT NULL,
+    hint TEXT NOT NULL DEFAULT '',
+    via TEXT NOT NULL DEFAULT 'auto',
+    approved_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    unlinked_at TEXT,
+    unlinked_by TEXT
+  )`,
+  'CREATE INDEX IF NOT EXISTS you_accounts_by_pid ON you_accounts (pid)',
+  // "My email does not match any G8TS account": the member types their G8TS PIN and name, a coach approves or rejects.
+  // pid is '' when the PIN is not one we know.
+  `CREATE TABLE IF NOT EXISTS you_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email_hash TEXT NOT NULL,
+    hint TEXT NOT NULL DEFAULT '',
+    typed_name TEXT NOT NULL DEFAULT '',
+    pid TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    decided_at TEXT,
+    decided_by TEXT
+  )`,
+  'CREATE INDEX IF NOT EXISTS you_requests_by_status ON you_requests (status, created_at)',
+  'CREATE INDEX IF NOT EXISTS you_requests_by_hash ON you_requests (email_hash, id)',
+  // The one-time sign-in code emailed to a member (only a keyed hash of the code is kept).
+  `CREATE TABLE IF NOT EXISTS you_codes (
+    email_hash TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+  )`,
+  // Counters that slow down guessing and spamming (per email address and per device address).
+  `CREATE TABLE IF NOT EXISTS you_throttle (
+    k TEXT PRIMARY KEY,
+    n INTEGER NOT NULL,
+    started INTEGER NOT NULL
+  )`,
+  // What a member chose for themselves (their goal).
+  `CREATE TABLE IF NOT EXISTS you_members (
+    pid TEXT PRIMARY KEY,
+    goal TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    last_seen TEXT
+  )`,
+  // The 6-week programmes. plan_text is what the coach typed (parsed again whenever it is read, lib/track.js).
+  `CREATE TABLE IF NOT EXISTS track_cycles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    weeks INTEGER NOT NULL DEFAULT 6,
+    status TEXT NOT NULL DEFAULT 'draft',
+    plan_text TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT NOT NULL DEFAULT ''
+  )`,
+  // The earlier version of a programme, saved every time it is edited.
+  `CREATE TABLE IF NOT EXISTS track_cycle_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cycle_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    weeks INTEGER NOT NULL,
+    plan_text TEXT NOT NULL,
+    saved_at TEXT NOT NULL,
+    saved_by TEXT NOT NULL DEFAULT ''
+  )`,
+  // One row per set a member logged.
+  `CREATE TABLE IF NOT EXISTS track_logs (
+    pid TEXT NOT NULL,
+    cycle_id INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    wkey TEXT NOT NULL,
+    ekey TEXT NOT NULL,
+    set_no INTEGER NOT NULL,
+    weight REAL,
+    reps INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (pid, cycle_id, week, wkey, ekey, set_no)
+  )`,
+  // Body composition (InBody) results: typed in by a coach (source 'coach') or checked and saved by the member from their
+  // printout (source 'member', lib/inbody.js). Kept forever; deleting only fills deleted_at.
+  `CREATE TABLE IF NOT EXISTS track_scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pid TEXT NOT NULL,
+    scan_date TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'coach',
+    weight REAL,
+    fat_pct REAL,
+    fat_mass REAL,
+    muscle REAL,
+    bmi REAL,
+    visceral REAL,
+    score REAL,
+    height_cm REAL,
+    eval_pbf TEXT,
+    eval_bmi TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    by_email TEXT NOT NULL DEFAULT '',
+    by_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    deleted_at TEXT,
+    deleted_by TEXT
+  )`,
+  'CREATE INDEX IF NOT EXISTS track_scans_by_pid ON track_scans (pid, scan_date)',
 ];
 
 export function hasDb(env) {

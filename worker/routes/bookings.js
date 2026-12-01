@@ -3,6 +3,7 @@ import { getBookings, dohaToday, addDays } from '../lib/data.js';
 import { hasDb } from '../lib/coaches.js';
 import { noteSummary } from '../lib/comments.js';
 import { talksForDay } from '../lib/talks.js';
+import { pendingCount } from '../lib/you.js';
 
 export async function onRequestGet({ request, env }) {
   const session = await readSession(request, env);
@@ -32,6 +33,10 @@ export async function onRequestGet({ request, env }) {
         const talks = await talksForDay(env, date, session.email);
         if (Object.keys(talks).length) day.talks = talks;
       } catch (e) { /* no ticks this time */ }
+    }
+    // How many members are waiting for a coach to approve their LCKD Track sign-in (a badge on the page). Never hides the bookings.
+    if (hasDb(env)) {
+      try { const n = await pendingCount(env); if (n) day.trackPending = n; } catch (e) { /* no badge this time */ }
     }
     return json(day);
   } catch (e) {

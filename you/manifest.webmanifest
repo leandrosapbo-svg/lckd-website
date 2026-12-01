@@ -1,0 +1,15 @@
+{
+  "name": "LCKD Track",
+  "short_name": "LCKD Track",
+  "description": "Log your weights and reps across your 6-week strength cycle and see your progress.",
+  "start_url": "/you/",
+  "scope": "/you/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    { "src": "/you/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/you/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -282,6 +282,7 @@
     if (!d || d.date !== state.date) return;
     setUpdated(d);
     setSpecial(celebrants(d).length); // the gift icon shows up when someone booked this day is celebrating
+    setTrackBadge(d.trackPending || 0); // members waiting for a coach to approve their LCKD Track sign-in
     $('sampleBanner').hidden = d.source !== 'sample';
     var cap = d.capacity, zones = d.zones;
     var classes = d.classes;
@@ -460,6 +461,13 @@
       });
     });
     return list;
+  }
+
+  function setTrackBadge(n) {
+    var b = $('trackN'); if (!b) return;
+    b.hidden = !n;
+    b.textContent = n ? String(n) : '';
+    $('trackLink').setAttribute('aria-label', n ? 'LCKD Track: ' + n + (n === 1 ? ' sign-in request waiting' : ' sign-in requests waiting') : 'LCKD Track: programmes and sign-in requests');
   }
 
   function setSpecial(n) {
@@ -860,6 +868,7 @@
       ? 'Last chat: <b>' + esc(firstNameOf(h.lastChat.by)) + '</b>, ' + esc(dayMonth(h.lastChat.day))
       : 'No chat recorded yet') + '</p>';
     html += '<section class="notes" id="notes" aria-live="polite"><div class="skel" style="height:72px"></div></section>';
+    html += '<section class="trk" id="trkCard" aria-live="polite"><div class="skel" style="height:72px"></div></section>';
 
     if (!s.booked) {
       // hasProfile = we did read their G8TS profile, and it really has no classes. Otherwise we simply have not read it yet.
@@ -900,6 +909,7 @@
     }
     $('sheetBody').innerHTML = html;
     startBirthday();
+    if (state.open && state.open.pid) loadTrack(state.open.pid);
     if (state.open && state.open.pid) {
       if (noteState && noteState.pid === state.open.pid) fillNotesSummary(); // show what we already have, then refresh it
       loadNotes(state.open.pid);
@@ -987,6 +997,107 @@
       '\n\nAll of us at LCKD wish you an amazing day and a strong year ahead. See you in class!';
   }
   function firstNameOf(name) { return String(name || '').trim().split(/\s+/)[0] || 'this student'; }
+
+  /* ---------- LCKD Track card on the student page: sign-in, progress, body scans ---------- */
+  var trk = null; // { pid, d: server answer, adding: bool, msg }
+
+  function trkAgo(iso) {
+    var t = new Date(iso).getTime(); if (isNaN(t)) return '';
+    var m = Math.round((Date.now() - t) / 60000);
+    if (m < 2) return 'just now'; if (m < 90) return m + ' min ago';
+    var h = Math.round(m / 60); if (h < 36) return h + ' h ago';
+    return Math.round(h / 24) + ' days ago';
+  }
+
+  function loadTrack(pid) {
+    if (trk && trk.pid !== pid) trk = null;
+    api('/api/admin/track/member?pid=' + encodeURIComponent(pid)).then(function (r) {
+      if (r.status === 401) { showLogin(); return; }
+      if (!state.open || state.open.pid !== pid || !$('trkCard')) return;
+      if (!r.ok) { $('trkCard').innerHTML = ''; return; } // the card is simply left out if Track is not set up
+      trk = { pid: pid, d: r.body, adding: !!(trk && trk.adding), msg: '' };
+      fillTrack();
+    }).catch(function () { if ($('trkCard')) $('trkCard').innerHTML = ''; });
+  }
+
+  function scanLine(s) {
+    var bits = [];
+    if (s.weight !== null) bits.push(s.weight + ' kg');
+    if (s.fatPct !== null) bits.push(s.fatPct + '% fat');
+    if (s.muscle !== null) bits.push(s.muscle + ' kg muscle');
+    if (s.visceral !== null) bits.push('visceral ' + s.visceral);
+    if (s.score !== null) bits.push('score ' + s.score);
+    return '<div class="trk-scan"><span>' + esc(dayMonth(s.date)) + '</span><span>' + esc(bits.join(' · ')) +
+      '<span class="src">' + (s.source === 'member' ? 'from member' : 'coach: ' + esc(firstNameOf(s.by))) + '</span>' +
+      (trk.d.canWrite ? ' <button type="button" class="trk-btn" style="min-height:28px;padding:0 8px;font-size:12px" data-trk-del="' + s.id + '">Remove</button>' : '') + '</span></div>';
+  }
+
+  function fillTrack() {
+    var el = $('trkCard'), t = trk;
+    if (!el || !t || !state.open || state.open.pid !== t.pid) return;
+    var d = t.d, p = d.progress;
+    var h = '<div class="trk-card"><div class="trk-top"><b>LCKD Track</b><span class="trk-chip' + (d.accounts.length ? ' on' : '') + '">' +
+      (d.accounts.length ? 'Signed up' : 'Not signed up') + '</span></div>';
+    if (p && p.sets) {
+      h += '<p class="trk-line">' + esc(p.cycle) + ', week ' + p.week + ' of ' + p.weeks + '. ' + p.sessions + (p.sessions === 1 ? ' workout' : ' workouts') + ' and ' + p.sets + ' sets logged' + (p.last ? ', last ' + esc(trkAgo(p.last)) : '') + '.</p>';
+    } else if (p) {
+      h += '<p class="trk-line">' + esc(p.cycle) + ': nothing logged yet.</p>';
+    } else {
+      h += '<p class="trk-line">No programme is live yet.</p>';
+    }
+    if (d.accounts.length) h += '<p class="trk-line">Signed in with ' + d.accounts.map(function (a) { return esc(a.email || 'an email'); }).join(', ') + '.</p>';
+    if (d.scans.length) h += '<div class="trk-scans">' + d.scans.map(scanLine).join('') + '</div>';
+    else h += '<p class="trk-line">No body scans yet.</p>';
+    if (d.canWrite) {
+      if (t.adding) {
+        h += '<form class="trk-form" id="trkForm" novalidate><div class="wide"><label for="tsd">Scan date</label><input id="tsd" type="date" value="' + esc(d.today) + '" max="' + esc(d.today) + '"></div>' +
+          [['weight', 'Weight kg'], ['fatPct', 'Body fat %'], ['muscle', 'Muscle (SMM) kg'], ['fatMass', 'Fat mass kg'], ['visceral', 'Visceral level'], ['score', 'InBody score']].map(function (f) {
+            return '<div><label for="ts_' + f[0] + '">' + f[1] + '</label><input id="ts_' + f[0] + '" data-f="' + f[0] + '" type="text" inputmode="decimal" autocomplete="off"></div>';
+          }).join('') +
+          '<div class="wide"><label for="ts_note">Note (optional)</label><input id="ts_note" type="text" maxlength="200"></div>' +
+          '<p class="trk-msg" id="trkMsg" hidden></p><button type="submit" class="trk-btn" style="background:var(--cream);color:var(--black)">Save scan</button><button type="button" class="trk-btn" data-trk-cancel>Cancel</button></form>';
+      } else {
+        h += '<div class="trk-btns"><button type="button" class="trk-btn" data-trk-add>Add body scan</button>' +
+          (d.accounts.length ? '<button type="button" class="trk-btn bad" data-trk-unlink>Remove sign-in</button>' : '') + '</div>';
+      }
+    }
+    el.innerHTML = h + '</div>';
+  }
+
+  function trkPost(body) {
+    return api('/api/admin/track/member', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
+      if (r.status === 401) { showLogin(); return null; }
+      return r;
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-trk-add],[data-trk-cancel],[data-trk-del],[data-trk-unlink]') : null;
+    if (!t || !trk) return;
+    if (t.hasAttribute('data-trk-add')) { trk.adding = true; fillTrack(); return; }
+    if (t.hasAttribute('data-trk-cancel')) { trk.adding = false; fillTrack(); return; }
+    if (t.hasAttribute('data-trk-del')) {
+      if (!confirm('Remove this scan? It is hidden but kept in the records.')) return;
+      trkPost({ action: 'scan_delete', pid: trk.pid, id: +t.getAttribute('data-trk-del') }).then(function (r) { if (r && r.ok) { trk.d = r.body; fillTrack(); } else if (r) alert(r.body.error || 'Could not remove it.'); });
+      return;
+    }
+    if (t.hasAttribute('data-trk-unlink')) {
+      if (!confirm('Remove this member\'s LCKD Track sign-in? They will have to be approved again. Their logged workouts are kept.')) return;
+      trkPost({ action: 'unlink', pid: trk.pid }).then(function (r) { if (r && r.ok) { trk.d = r.body; fillTrack(); } });
+    }
+  });
+
+  document.addEventListener('submit', function (e) {
+    if (!e.target || e.target.id !== 'trkForm' || !trk) return;
+    e.preventDefault();
+    var body = { action: 'scan_add', pid: trk.pid, date: $('tsd').value, note: $('ts_note').value };
+    Array.prototype.slice.call(document.querySelectorAll('#trkForm input[data-f]')).forEach(function (i) { var v = i.value.trim(); body[i.getAttribute('data-f')] = v === '' ? null : v; });
+    trkPost(body).then(function (r) {
+      if (!r) return;
+      if (!r.ok) { var m = $('trkMsg'); if (m) { m.hidden = false; m.textContent = r.body.error || 'Could not save.'; } return; }
+      trk.d = r.body; trk.adding = false; fillTrack();
+    });
+  });
 
   /* ---------- Coach notes: a summary on the student page, the full list in its own view ---------- */
   // Every coach sees every note. Notes are kept forever (deleting one only hides it; editing keeps the old text).

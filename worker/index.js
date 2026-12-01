@@ -12,6 +12,8 @@
 //   GET  /api/admin/student    ?pid=...          one student's history (needs the login cookie)
 //   GET  /api/admin/search     ?q=name or phone  find students (needs the login cookie)
 //   POST /api/admin/ingest     snapshot from the G8TS collector (needs the ingest token)
+//   /api/you/*                 LCKD Track, the members' web app at lckd.qa/you (routes/you.js)
+//   /api/admin/track/*         LCKD Track, the coaches' side (routes/track.js)
 //   GET  /api/admin/tv         first names + badges of the students booked in a class, for the studio TV picture (needs the ingest token)
 
 import { json } from './lib/auth.js';
@@ -27,6 +29,8 @@ import { onRequestGet as commentsGet, onRequestPost as commentsPost } from './ro
 import { onRequestGet as talksGet, onRequestPost as talksPost } from './routes/talks.js';
 import { onRequestGet as tv } from './routes/tv.js';
 import { wrongAddressRedirect } from './lib/origin.js';
+import { youRoute } from './routes/you.js';
+import { trackRoute } from './routes/track.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -41,6 +45,8 @@ export default {
 
     const c = { request, env, waitUntil: (p) => ctx.waitUntil(p) };
     try {
+      if (pathname.startsWith('/api/you/')) return await youRoute(c, pathname);
+      if (pathname.startsWith('/api/admin/track/')) return await trackRoute(c, pathname);
       if (pathname === '/api/admin/ingest') return await ingest(c);
       if (pathname === '/api/admin/login') return request.method === 'POST' ? await login(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/logout') return request.method === 'POST' ? await logout(c) : json({ error: 'Method not allowed.' }, 405);

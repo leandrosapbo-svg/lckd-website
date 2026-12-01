@@ -43,7 +43,7 @@ async function sha256(text) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(text)));
 }
 
-function hmacKey(secret, usages) {
+export function hmacKey(secret, usages) {
   return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, usages);
 }
 

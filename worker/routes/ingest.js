@@ -4,12 +4,12 @@
 // POST /api/admin/ingest   Authorization: Bearer <INGEST_TOKEN>
 // body: { days?: [ { date: 'YYYY-MM-DD', classes: [ ... ] } ],          the day snapshots (see _lib/data.js)
 //         histories?: [ { pin, plan: [...], bookings: [...] } ],         what each student's G8TS profile says
-//         directory?: { shard, people: [ { pin, name, phone, gender? } ] } }      one shard of the student search list
+//         directory?: { shard, people: [ { pin, name, phone, gender?, email? } ] } }   (email is only kept as a keyed hash)      one shard of the student search list
 //
 // Student PINs are turned into private ids (pid) here and thrown away; the PIN is never stored.
 
 import { json } from '../lib/auth.js';
-import { makePid } from '../lib/pid.js';
+import { makePid, makeEmailHash } from '../lib/pid.js';
 import { SHARDS, forgetDirectory } from '../lib/directory.js';
 import { ingestTokenOk } from '../lib/token.js';
 
@@ -102,7 +102,8 @@ function cleanDirectory(d) {
     const name = str(p.name, 80);
     if (!pin || !name || seen.has(pin)) continue;
     seen.add(pin);
-    people.push({ pin, name, phone: str(p.phone, 24).replace(/[^\d+()\s-]/g, ''), gender: p.gender === 'F' || p.gender === 'M' ? p.gender : '' });
+    const email = str(p.email, 254).toLowerCase();
+    people.push({ pin, name, phone: str(p.phone, 24).replace(/[^\d+()\s-]/g, ''), gender: p.gender === 'F' || p.gender === 'M' ? p.gender : '', email: /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/.test(email) ? email : '' });
   }
   return { shard: d.shard, people };
 }
@@ -177,7 +178,7 @@ export async function onRequest({ request, env }) {
   let savedPeople = 0;
   if (directory) {
     const list = [];
-    for (const p of directory.people) list.push({ p: await pidOf(p.pin), n: p.name, t: p.phone, g: p.gender || undefined });
+    for (const p of directory.people) list.push({ p: await pidOf(p.pin), n: p.name, t: p.phone, g: p.gender || undefined, m: p.email ? await makeEmailHash(env, p.email) : undefined }); // the email itself is never stored, only its keyed hash
     list.sort((a, b) => (a.n < b.n ? -1 : a.n > b.n ? 1 : 0));
     const text = JSON.stringify(list);
     if ((await env.BOOKINGS.get('dir:' + directory.shard, 'text')) !== text) {

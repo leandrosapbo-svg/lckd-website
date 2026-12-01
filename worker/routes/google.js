@@ -20,8 +20,8 @@ const STATE_COOKIE = 'lckd_oauth';
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 
 // (the two URL overrides exist only so the local test setup can use a pretend Google; leave them unset in Cloudflare)
-const authUrl = (env) => env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth';
-const tokenUrl = (env) => env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
+export const authUrl = (env) => env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth';
+export const tokenUrl = (env) => env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 
 export function googleReady(env) {
   return !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && hasSecret(env) && hasDb(env));
@@ -42,7 +42,7 @@ function stateCookie(request, value, maxAge) {
   return `${STATE_COOKIE}=${value}; Path=/api/admin/auth; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps(request) ? '; Secure' : ''}`;
 }
 
-function random(bytes) {
+export function random(bytes) {
   return b64uEncode(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
@@ -68,7 +68,7 @@ export async function onRequestStart({ request, env }) {
   return redirect(url.toString(), [stateCookie(request, state + '.' + nonce, 600)]);
 }
 
-function decodeJwtPayload(token) {
+export function decodeJwtPayload(token) {
   const parts = String(token || '').split('.');
   if (parts.length !== 3) return null;
   try { return JSON.parse(new TextDecoder().decode(b64uDecode(parts[1]))); } catch (e) { return null; }

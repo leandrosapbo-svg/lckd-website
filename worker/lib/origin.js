@@ -30,8 +30,13 @@ export function wrongAddressRedirect(request, env) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   const u = new URL(request.url);
   const p = u.pathname;
-  if (!(p === '/admin' || p.startsWith('/admin/') || p === '/api/admin/auth/google')) return null;
+  if (!(p === '/admin' || p.startsWith('/admin/') || p === '/api/admin/auth/google' || p === '/you' || p.startsWith('/you/') || p === '/api/you/auth/google')) return null;
   const want = canonicalOrigin(env, request);
   if (u.origin === want) return null;
   return new Response(null, { status: 302, headers: { Location: want + p + u.search, 'Cache-Control': 'no-store' } });
+}
+
+// Members' Google sign-in return address (LCKD Track, https://lckd.qa/you). Register it at Google next to the admin one.
+export function youRedirectUri(env, request) {
+  return canonicalOrigin(env, request) + '/api/you/auth/google/callback';
 }
