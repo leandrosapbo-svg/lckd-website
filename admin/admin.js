@@ -1032,12 +1032,25 @@
       (trk.d.canWrite ? ' <button type="button" class="trk-btn" style="min-height:28px;padding:0 8px;font-size:12px" data-trk-del="' + s.id + '">Remove</button>' : '') + '</span></div>';
   }
 
-  // one main lift: the heaviest set so far, how often, and when last
+  // a time on an erg machine: 452 -> "7:32", 3905 -> "1:05:05"
+  function trkClock(secs) {
+    var s = Math.round(secs), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return (h ? h + ':' + two(m) : m) + ':' + two(s % 60);
+  }
+
+  // one exercise: the best set so far (heaviest lift, or fastest pace on an erg machine), how often, and when last
   function liftLine(l) {
-    var b = l.best;
-    var how = l.load === 'db' ? ' each' : l.load === 'smith' ? ' in plates' : '';
-    return '<div class="trk-lift"><div><b>' + esc(l.name) + '</b><span>' + l.sessions + (l.sessions === 1 ? ' session' : ' sessions') + ', last ' + esc(dayMonth(l.last)) + '</span></div>' +
-      '<span class="kg">' + (b ? esc(b.weight) + ' kg' + how + (b.reps !== null ? ' x ' + esc(b.reps) : '') : 'no weight yet') + '</span></div>';
+    var b = l.best, right, set = '';
+    if (l.load === 'erg') {
+      right = b ? trkClock(b.pace) + ' /' + l.per + ' m' : 'no pace yet';
+      if (b) set = 'Best: ' + b.meters + ' m in ' + trkClock(b.secs); // the set the pace comes from
+    } else {
+      var how = l.load === 'db' ? ' each' : l.load === 'smith' ? ' in plates' : '';
+      right = b ? b.weight + ' kg' + how + (b.reps !== null ? ' x ' + b.reps : '') : 'no weight yet';
+    }
+    return '<div class="trk-lift"><div><b>' + esc(l.name) + '</b><span>' + l.sessions + (l.sessions === 1 ? ' session' : ' sessions') + ', last ' + esc(dayMonth(l.last)) + '</span>' +
+      (set ? '<span>' + esc(set) + '</span>' : '') + '</div><span class="kg">' + esc(right) + '</span></div>';
   }
 
   var TRK_ZONES = [['S', 'Strength', 'zS'], ['C', 'Cardio', 'zC'], ['H', 'Hybrid', 'zH']];
@@ -1069,7 +1082,7 @@
     if (d.lifts && d.lifts.length) {
       h += '<div class="trk-scans">' + d.lifts.map(liftLine).join('') + '</div>';
     } else {
-      h += '<p class="trk-line">No main lifts logged yet.</p>';
+      h += '<p class="trk-line">No exercises logged yet.</p>';
     }
     if (p && p.sets) {
       h += '<p class="trk-line">' + esc(p.cycle) + ', week ' + p.week + ' of ' + p.weeks + '. ' + p.sessions + (p.sessions === 1 ? ' workout' : ' workouts') + ' and ' + p.sets + ' sets logged' + (p.last ? ', last ' + esc(trkAgo(p.last)) : '') + '.</p>';

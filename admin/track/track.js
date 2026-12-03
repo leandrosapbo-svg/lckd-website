@@ -92,7 +92,7 @@
       '<label for="cPlan">The programme</label><textarea id="cPlan" spellcheck="false" placeholder="' + esc(EXAMPLE) + '">' + esc(e.plan) + '</textarea>' +
       '<details class="help" style="margin-top:8px"><summary>How to write it</summary>' +
       '<p>One line per exercise: <b>name | sets x reps | video link | note</b>. The link and note are optional. Start each workout with <b>Workout: name</b>. Members log the weight and reps of every set, every week, so the same workout repeats for the whole cycle.</p>' +
-      '<p>Optional goal lines set the weekly class mix shown on the member\'s This week tab (strength / cardio / hybrid). Add <b>| for: fat</b> or <b>| for: muscle</b> to the goal the app should suggest when a member\'s InBody printout shows body fat above the normal range, or a BMI below it. Without goal lines the app uses starter goals.</p><pre>' + esc(EXAMPLE) + '</pre></details>' +
+      '<p>Optional goal lines set the weekly class mix shown on the member\'s This week tab (strength / cardio / hybrid), and each goal must add up to <b>5 classes a week</b>. Add <b>| for: fat</b> or <b>| for: muscle</b> to the goal the app should suggest when a member\'s InBody printout shows body fat above the normal range, or a BMI below it. Without goal lines the app uses starter goals.</p><pre>' + esc(EXAMPLE) + '</pre></details>' +
       '<div id="prev" class="prev"></div><p id="eMsg" class="err" role="alert" hidden></p>' +
       '<div class="row" style="border:0;padding:0;margin-top:14px">' +
       '<span class="muted">' + (e.id ? 'Saved ' + esc(ago(e.updatedAt)) + (e.updatedBy ? ' by ' + esc(String(e.updatedBy).split('@')[0]) : '') : 'Not saved yet') + '</span>' +

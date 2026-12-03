@@ -153,6 +153,17 @@ const SCHEMA = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (pid, lift, day, set_no)
   )`,
+  // The same for the erg machines, which are logged as time and meters.
+  `CREATE TABLE IF NOT EXISTS erg_logs (
+    pid TEXT NOT NULL,
+    erg TEXT NOT NULL,
+    day TEXT NOT NULL,
+    set_no INTEGER NOT NULL,
+    secs INTEGER,
+    meters INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (pid, erg, day, set_no)
+  )`,
   // Body composition (InBody) results: typed in by a coach (source 'coach') or checked and saved by the member from their
   // printout (source 'member', lib/inbody.js). Kept forever; deleting only fills deleted_at.
   `CREATE TABLE IF NOT EXISTS track_scans (

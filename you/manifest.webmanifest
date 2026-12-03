@@ -1,7 +1,7 @@
 {
   "name": "LCKD Track",
   "short_name": "LCKD Track",
-  "description": "Log your weights and reps on the main lifts and see your progress.",
+  "description": "Log your lifts and erg machine times and see your progress.",
   "start_url": "/you/",
   "scope": "/you/",
   "display": "standalone",

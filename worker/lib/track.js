@@ -10,6 +10,7 @@
 //   Bench press | 4 x 6
 //
 //   Goal: Build muscle | strength 3, hybrid 1, cardio 1 | for: muscle     (optional, replaces the starter goals)
+//   The classes of a goal always add up to 5 a week (WEEK_CLASSES).
 //   "for: fat" / "for: muscle" (optional) marks the goal the app suggests when a member's InBody printout shows body fat
 //   above the normal range / a BMI below it.
 //
@@ -23,12 +24,15 @@ import { dohaToday, addDays } from './data.js';
 export const ZONE_KEYS = ['S', 'C', 'H'];
 const MAX_WORKOUTS = 8, MAX_EXERCISES = 14, MAX_SETS = 10, MAX_GOALS = 8;
 
+// Every goal is a plan of this many classes a week.
+export const WEEK_CLASSES = 5;
+
 // Starter goals for the weekly mix of classes (strength / cardio / hybrid per week). The coach team replaces them
 // with "Goal:" lines in the programme text.
 export const DEFAULT_GOALS = [
   { key: 'muscle', label: 'Build muscle', S: 3, C: 1, H: 1, for: 'muscle' },
   { key: 'lose', label: 'Lose weight', S: 2, C: 2, H: 1, for: 'fat' },
-  { key: 'fit', label: 'General fitness', S: 2, C: 1, H: 1 },
+  { key: 'fit', label: 'General fitness', S: 2, C: 1, H: 2 },
   { key: 'race', label: 'Race / HYROX prep', S: 2, C: 2, H: 1 },
 ];
 
@@ -87,7 +91,10 @@ export function parsePlan(text) {
         if (!z || +mm[2] > 7) { ok = false; return; }
         g[z] = +mm[2];
       });
-      if (!ok || g.S + g.C + g.H === 0) { err(n, 'Write the weekly classes like "strength 3, hybrid 1, cardio 1".'); return; }
+      const total = g.S + g.C + g.H;
+      if (!ok || total === 0) { err(n, 'Write the weekly classes like "strength 3, hybrid 1, cardio 1".'); return; }
+      // reported, but the goal is kept, so a programme saved earlier still shows its own goals to members
+      if (total !== WEEK_CLASSES) err(n, 'A goal must add up to ' + WEEK_CLASSES + ' classes a week. This one adds up to ' + total + '.');
       while (goals.some((x) => x.key === g.key)) g.key += '-2';
       goals.push(g);
       return;

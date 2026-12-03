@@ -50,11 +50,11 @@
     home: null,
     week: null, weekAt: 0,
     tab: 'train',
-    view: 'lifts',    // Train tab: 'lifts' (main lifts) or 'plan' (the 6-week programme, when there is one)
-    lift: '',         // key of the main lift that is open
-    day: '',          // the day being logged on the open lift
+    view: 'lifts',    // Train tab: 'lifts' (the exercises) or 'plan' (the 6-week programme, when there is one)
+    lift: '',         // key of the exercise that is open
+    day: '',          // the day being logged on the open exercise
     rows: 0,          // set rows asked for with "Add a set"
-    lifts: {},        // 'lift|day|set' -> [weight|null, reps|null]
+    lifts: {},        // 'exercise|day|set' -> [weight|null, reps|null], on an erg machine [seconds|null, meters|null]
     wk: 0,            // week shown on the 6-week plan
     wo: '',           // workout key shown on the 6-week plan
     logs: {},         // 'week|wkey|ekey|set' -> [weight|null, reps|null]
@@ -114,7 +114,7 @@
   function renderSignIn(code) {
     var o = S.opts;
     var html = '<div class="step"><div class="card"><div class="brand">LCKD</div><h1>Track your strength</h1>' +
-      '<p class="lede">Log your weights and reps on the main lifts and watch them go up.</p>';
+      '<p class="lede">Log your lifts and erg machine times and watch yourself improve.</p>';
     if (code && SIGNIN_MSG[code]) html += '<p class="msg error" role="alert">' + esc(SIGNIN_MSG[code]) + '</p>';
     var iab = inAppBrowser();
     if (o.google) {
@@ -217,7 +217,7 @@
     // sets typed but not yet saved (last visit ended offline) win over what the server has
     Object.keys(S.outbox).forEach(function (k) {
       var e = S.outbox[k];
-      if (isLiftKey(k)) S.lifts[k.slice(2)] = [e.weight, e.reps];
+      if (isLiftKey(k)) S.lifts[k.slice(2)] = 'secs' in e ? [e.secs, e.meters] : [e.weight, e.reps];
       else S.logs[k] = [e.weight, e.reps];
     });
   }
@@ -227,7 +227,8 @@
     var p = k.split('|');
     if (isLiftKey(k)) {
       var l = S.lifts[k.slice(2)] || [null, null];
-      S.outbox[k] = { lift: p[1], day: p[2], set: +p[3], weight: l[0], reps: l[1] };
+      S.outbox[k] = isErg(liftOf(p[1])) ? { lift: p[1], day: p[2], set: +p[3], secs: l[0], meters: l[1] }
+        : { lift: p[1], day: p[2], set: +p[3], weight: l[0], reps: l[1] };
     } else {
       var v = S.logs[k] || [null, null];
       S.outbox[k] = { week: +p[0], w: p[1], e: p[2], set: +p[3], weight: v[0], reps: v[1] };
@@ -255,7 +256,7 @@
       if (r.ok) {
         batch.forEach(function (b) {
           var cur = S.outbox[b.k];
-          if (cur && cur.weight === b.e.weight && cur.reps === b.e.reps) delete S.outbox[b.k];
+          if (cur && JSON.stringify(cur) === JSON.stringify(b.e)) delete S.outbox[b.k]; // not typed over meanwhile
         });
         saveOutbox();
         setSaved(Object.keys(S.outbox).length ? 'Saving...' : 'Saved', Object.keys(S.outbox).length ? '' : 'ok');
@@ -314,17 +315,19 @@
     if (l) return liftHtml(l);
     if (!c) return liftsHtml();
     var sw = '<div class="seg" role="group" aria-label="What to log">' +
-      '<button data-view="lifts" aria-pressed="' + (S.view !== 'plan') + '">Main lifts</button>' +
+      '<button data-view="lifts" aria-pressed="' + (S.view !== 'plan') + '">Exercises</button>' +
       '<button data-view="plan" aria-pressed="' + (S.view === 'plan') + '">6-week plan</button></div>';
     return sw + (S.view === 'plan' ? planHtml() : liftsHtml());
   }
 
-  /* ---------- Main lifts: any day, no programme needed ---------- */
+  /* ---------- Exercises (main lifts and erg machines): any day, no programme needed ---------- */
   var LOAD_HINT = {
     bar: 'Type the total weight, bar included.',
     db: 'Type the weight of one dumbbell.',
-    smith: 'Type the plates you added to the Smith machine.'
+    smith: 'Type the plates you added to the Smith machine.',
+    erg: 'Copy your time and meters from the machine. Type 730 for 7:30.'
   };
+  function isErg(l) { return !!l && l.load === 'erg'; }
 
   function liftGroups() { return (S.home && S.home.liftGroups) || []; }
   function liftOf(key) {
@@ -365,101 +368,158 @@
     return best;
   }
 
-  function setsText(sets) { return sets.map(setText).join(', '); }
+  function setsText(sets, l) { return sets.map(isErg(l) ? ergText : setText).join(', '); }
+
+  /* ---------- erg machines: a set is [seconds, meters] ---------- */
+  // a time as typed: "7:30", "7.30", or digits only, like on a microwave ("730" = 7:30, "45" = 45 seconds).
+  // The tenths the machines show are left off ("1:52.3" is 1:52).
+  function readTime(v) {
+    var t = String(v).trim().replace(/^(.*[:.,].*)[.,]\d$/, '$1').replace(/[:.,]$/, '');
+    if (/^\d{1,6}$/.test(t)) return t.length <= 2 ? +t : +t.slice(0, -2) * 60 + +t.slice(-2);
+    var p = t.split(/[:.,]/);
+    if (p.length < 2 || p.length > 3 || !p.every(function (x) { return /^\d{1,3}$/.test(x); })) return null;
+    return p.reduce(function (sum, x) { return sum * 60 + +x; }, 0);
+  }
+  function fmtTime(secs) {
+    var s = Math.round(secs), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return (h ? h + ':' + two(m) : m) + ':' + two(s % 60);
+  }
+  // meters are whole, and may be typed with a thousands comma or space ("2,000")
+  function readMeters(v) { var t = String(v).replace(/[\s,]/g, ''); return /^\d+$/.test(t) ? +t : null; }
+  function ergText(v) {
+    if (v[0] === null && v[1] === null) return '-';
+    if (v[0] === null) return v[1] + ' m';
+    if (v[1] === null) return fmtTime(v[0]);
+    return v[1] + ' m in ' + fmtTime(v[0]);
+  }
+  // seconds per `per` meters (lower is faster); null unless the set has both a time and meters
+  function paceOf(v, per) { return v[0] > 0 && v[1] > 0 ? v[0] / v[1] * per : null; }
+  function bestPace(sessions, per) {
+    var best = null;
+    sessions.forEach(function (s) {
+      s.sets.forEach(function (v) {
+        var p = paceOf(v, per);
+        if (p !== null && (!best || p <= best.pace)) best = { pace: p, secs: v[0], meters: v[1], day: s.day };
+      });
+    });
+    return best;
+  }
 
   /* ---------- set boxes: type the number, or step it with − and + ---------- */
-  var KG_STEP = 5, MAX_BOX = [600, 500]; // [kilos, reps]
-  var SET_HEAD = '<div class="sethead" aria-hidden="true"><span>#</span><span>Weight (kg)</span><span>Reps</span></div>';
+  // the kinds of box. step: what − and + move by (they land on multiples of it); start: what + gives an empty box
+  var BOX = {
+    kg: { head: 'Weight (kg)', what: ' kilos', mode: 'decimal', step: 5, start: 5, max: 600, dp: 2, read: num, show: function (v) { return fmt(v, 2); } },
+    reps: { head: 'Reps', what: ' reps', mode: 'numeric', step: 1, start: 1, max: 500, dp: 0, read: num, show: function (v) { return fmt(v, 0); } },
+    time: { head: 'Time (min:sec)', what: ' time', mode: 'numeric', step: 5, start: 60, max: 21600, dp: 0, read: readTime, show: fmtTime },
+    meters: { head: 'Meters', what: ' meters', mode: 'numeric', step: 50, start: 500, max: 100000, dp: 0, read: readMeters, show: function (v) { return fmt(v, 0); } }
+  };
+  var KG_REPS = ['kg', 'reps'], TIME_METERS = ['time', 'meters'];
 
-  // f: 0 = kilos, 1 = reps; attr is the data attribute the box is saved by (data-l main lift, data-k plan)
-  function stepBox(attr, key, f, value, last, label, readonly) {
-    var what = label + (f ? ' reps' : ' kilos');
+  function setHead(kinds) { return '<div class="sethead" aria-hidden="true"><span>#</span><span>' + BOX[kinds[0]].head + '</span><span>' + BOX[kinds[1]].head + '</span></div>'; }
+
+  // f: 0 = first box of the set, 1 = second; attr is the data attribute the box is saved by (data-l exercise, data-k plan)
+  function stepBox(attr, key, f, kind, value, last, label, readonly) {
+    var box = BOX[kind], what = label + box.what;
     var btn = function (dir) {
       return '<button type="button" class="sb" data-step="' + dir + '" aria-label="' + esc((dir > 0 ? 'More: ' : 'Less: ') + what) + '"' + (readonly ? ' disabled' : '') + '>' + (dir > 0 ? '+' : '&minus;') + '</button>';
     };
     return '<div class="stp">' + btn(-1) +
-      '<input type="text" inputmode="' + (f ? 'numeric' : 'decimal') + '" autocomplete="off" aria-label="' + esc(what) + '" ' + attr + '="' + esc(key) + '" data-f="' + f + '" value="' + esc(value === null ? '' : fmt(value, 2)) + '" placeholder="' + esc(last === null ? '' : fmt(last, 2)) + '"' + (readonly ? ' readonly' : '') + '>' +
+      '<input type="text" inputmode="' + box.mode + '" autocomplete="off" aria-label="' + esc(what) + '" ' + attr + '="' + esc(key) + '" data-f="' + f + '" data-u="' + kind + '" value="' + esc(value === null ? '' : box.show(value)) + '" placeholder="' + esc(last === null ? '' : box.show(last)) + '"' + (readonly ? ' readonly' : '') + '>' +
       btn(1) + '</div>';
   }
 
-  function setRow(attr, key, n, v, last, label, readonly) {
-    return '<div class="set"><span class="n">' + n + '</span>' + stepBox(attr, key, 0, v[0], last[0], label, readonly) + stepBox(attr, key, 1, v[1], last[1], label, readonly) + '</div>';
+  function setRow(attr, key, n, v, last, label, readonly, kinds) {
+    return '<div class="set"><span class="n">' + n + '</span>' + stepBox(attr, key, 0, kinds[0], v[0], last[0], label, readonly) + stepBox(attr, key, 1, kinds[1], v[1], last[1], label, readonly) + '</div>';
   }
 
-  // Weight moves between multiples of 5 (82.5 goes up to 85 or down to 80), reps one by one. The first tap on an empty box
-  // brings in a starting number: last time's (the grey one), else the set above.
+  // Weight moves between multiples of 5 (82.5 goes up to 85 or down to 80), reps one by one, time by 5 seconds and meters
+  // by 50. The first tap on an empty box brings in a starting number: last time's (the grey one), else the set above.
   function onStep(btn) {
     var input = btn.parentNode.querySelector('input');
     if (!input || input.readOnly) return;
-    var f = +input.getAttribute('data-f'), dir = +btn.getAttribute('data-step');
-    var cur = num(input.value), next;
+    var f = +input.getAttribute('data-f'), dir = +btn.getAttribute('data-step'), box = BOX[input.getAttribute('data-u')];
+    var cur = box.read(input.value), next;
     if (cur === null) {
-      var start = num(input.placeholder);
+      var start = box.read(input.placeholder);
       if (start === null) {
         var row = btn.closest('.set'), above = row && row.previousElementSibling;
-        var box = above && above.querySelector('input[data-f="' + f + '"]');
-        if (box) start = num(box.value);
+        var other = above && above.querySelector('input[data-f="' + f + '"]');
+        if (other) start = box.read(other.value);
       }
       if (start !== null) next = start;
-      else if (dir > 0) next = f ? 1 : KG_STEP;
+      else if (dir > 0) next = box.start;
       else return;
-    } else if (f) {
+    } else if (box.step === 1) {
       next = Math.round(cur) + dir;
     } else {
-      next = KG_STEP * (dir > 0 ? Math.floor(cur / KG_STEP) + 1 : Math.ceil(cur / KG_STEP) - 1);
+      next = box.step * (dir > 0 ? Math.floor(cur / box.step) + 1 : Math.ceil(cur / box.step) - 1);
     }
-    input.value = fmt(Math.min(MAX_BOX[f], Math.max(0, next)), 2);
+    input.value = box.show(Math.min(box.max, Math.max(0, next)));
     input.dispatchEvent(new Event('input', { bubbles: true })); // saved the same way as a typed number
   }
 
+  // the number on the right of an exercise in the list: the heaviest lift, or the fastest pace on an erg
+  function rowBest(l, ses) {
+    if (isErg(l)) {
+      var p = bestPace(ses, l.per);
+      return p ? { big: fmtTime(p.pace), small: 'best /' + l.per + ' m' } : null;
+    }
+    var b = bestOf(ses);
+    return b ? { big: fmt(b.weight, 2), small: 'best kg' } : null;
+  }
+
   function liftsHtml() {
-    var h = '<div class="head"><h2>Main lifts</h2><p>Tap a lift and type what you lifted.</p></div>';
+    var h = '<div class="head"><h2>Exercises</h2><p>Tap one and type what you did.</p></div>';
     liftGroups().forEach(function (g) {
       h += '<div><div class="label">' + esc(g.name) + '</div><div class="lifts">';
       g.lifts.forEach(function (l) {
-        var ses = sessionsOf(l.key), best = bestOf(ses), last = ses[ses.length - 1];
+        var ses = sessionsOf(l.key), best = rowBest(l, ses), last = ses[ses.length - 1];
         h += '<button class="liftrow" data-lift="' + esc(l.key) + '"><span class="ln"><b>' + esc(l.name) + '</b><small>' +
-          (last ? esc('Last, ' + shortDay(last.day) + ': ' + setsText(last.sets)) : 'Not logged yet') + '</small></span>' +
-          (best ? '<span class="best"><b>' + esc(fmt(best.weight, 2)) + '</b><small>best kg</small></span>' : '<span class="chev" aria-hidden="true">&#8250;</span>') + '</button>';
+          (last ? esc('Last, ' + shortDay(last.day) + ': ' + setsText(last.sets, l)) : 'Not logged yet') + '</small></span>' +
+          (best ? '<span class="best"><b>' + esc(best.big) + '</b><small>' + esc(best.small) + '</small></span>' : '<span class="chev" aria-hidden="true">&#8250;</span>') + '</button>';
       });
       h += '</div></div>';
     });
     return h;
   }
 
-  function bestHtml(ses) {
-    var b = bestOf(ses);
+  function bestHtml(ses, l) {
+    var b = isErg(l) ? bestPace(ses, l.per) : bestOf(ses);
     if (!b) return '';
-    return '<div class="bestbox"><span>Best so far</span><b>' + esc(fmt(b.weight, 2)) + ' kg' + (b.reps !== null ? ' x ' + esc(b.reps) : '') + '</b><small>' + esc(shortDay(b.day)) + '</small></div>';
+    var what = isErg(l) ? fmtTime(b.pace) + ' /' + l.per + ' m' : fmt(b.weight, 2) + ' kg' + (b.reps !== null ? ' x ' + b.reps : '');
+    var when = (isErg(l) ? ergText([b.secs, b.meters]) + ', ' : '') + shortDay(b.day);
+    return '<div class="bestbox"><span>' + (isErg(l) ? 'Best pace so far' : 'Best so far') + '</span><b>' + esc(what) + '</b><small>' + esc(when) + '</small></div>';
   }
 
   function liftHtml(l) {
-    var ses = sessionsOf(l.key), day = S.day;
+    var ses = sessionsOf(l.key), day = S.day, erg = isErg(l), kinds = erg ? TIME_METERS : KG_REPS;
     var cur = ses.filter(function (s) { return s.day === day; })[0];
     var prev = ses.filter(function (s) { return s.day < day; }).pop();
-    var rows = Math.min(10, Math.max(3, S.rows, cur ? cur.maxSet : 0, prev ? prev.maxSet : 0));
-    var h = '<button class="backbtn" data-act="backLifts">&#8249; All lifts</button>' +
+    var rows = Math.min(10, Math.max(erg ? 1 : 3, S.rows, cur ? cur.maxSet : 0, prev ? prev.maxSet : 0));
+    var h = '<button class="backbtn" data-act="backLifts">&#8249; All exercises</button>' +
       '<div class="head"><h2>' + esc(l.name) + '</h2><p>' + esc(LOAD_HINT[l.load] || '') + '</p></div>' +
-      '<div id="bestBox">' + bestHtml(ses) + '</div>' +
+      '<div id="bestBox">' + bestHtml(ses, l) + '</div>' +
       '<div><label class="label" for="liftDay">Day</label><input class="input" id="liftDay" type="date" value="' + esc(day) + '" max="' + esc(S.home.today) + '" min="' + esc(addDays(S.home.today, -365)) + '"></div>' +
-      '<div class="ex"><div class="last" style="margin-top:0">' + (prev ? 'Last time, ' + esc(shortDay(prev.day)) + ': <b>' + esc(setsText(prev.sets)) + '</b>' : 'No earlier session. Enter your sets below.') + '</div><div class="sets">' + SET_HEAD;
+      '<div class="ex"><div class="last" style="margin-top:0">' + (prev ? 'Last time, ' + esc(shortDay(prev.day)) + ': <b>' + esc(setsText(prev.sets, l)) + '</b>' : 'No earlier session. Enter your sets below.') + '</div><div class="sets">' + setHead(kinds);
     for (var s = 1; s <= rows; s++) {
       var k = 'L|' + l.key + '|' + day + '|' + s;
-      h += setRow('data-l', k, s, S.lifts[k.slice(2)] || [null, null], (prev && prev.bySet[s]) || [null, null], 'Set ' + s, false);
+      h += setRow('data-l', k, s, S.lifts[k.slice(2)] || [null, null], (prev && prev.bySet[s]) || [null, null], 'Set ' + s, false, kinds);
     }
     h += '</div>' + (rows < 10 ? '<button class="btn quiet" data-act="addSet" data-rows="' + rows + '">Add a set</button>' : '') +
-      '<p class="legend">Type a number, or use &minus; and + (5 kg, 1 rep). Saved automatically. Clear both boxes to remove a set.</p></div>' +
+      '<p class="legend">Type a number, or use &minus; and + (' + (erg ? '5 seconds, 50 m' : '5 kg, 1 rep') + '). Saved automatically. Clear both boxes to remove a set.</p></div>' +
       '<div id="liftHist">' + (ses.length ? liftCard(l, ses, 'Your history') : '') + '</div>';
     return h;
   }
 
   function onLiftInput(input) {
-    var k = input.getAttribute('data-l'), f = +input.getAttribute('data-f');
+    var k = input.getAttribute('data-l'), f = +input.getAttribute('data-f'), box = BOX[input.getAttribute('data-u')];
     var raw = input.value.trim(), val = null;
     if (raw !== '') {
-      val = num(raw);
-      if (val === null || val < 0 || val > (f === 1 ? 500 : 600)) { input.classList.add('bad'); setSaved('Check that number', 'err'); return; }
-      val = f === 1 ? Math.round(val) : Math.round(val * 100) / 100;
+      val = box.read(raw);
+      if (val === null || val < 0 || val > box.max) { input.classList.add('bad'); setSaved('Check that number', 'err'); return; }
+      var round = Math.pow(10, box.dp);
+      val = Math.round(val * round) / round;
     }
     input.classList.remove('bad');
     var cur = S.lifts[k.slice(2)] || [null, null];
@@ -469,35 +529,48 @@
     // the best and the history follow along, without redrawing the boxes being typed in
     var l = liftOf(S.lift); if (!l) return;
     var ses = sessionsOf(l.key);
-    var b = $('#bestBox'); if (b) b.innerHTML = bestHtml(ses);
+    var b = $('#bestBox'); if (b) b.innerHTML = bestHtml(ses, l);
     var hist = $('#liftHist'); if (hist) hist.innerHTML = ses.length ? liftCard(l, ses, 'Your history') : '';
   }
 
-  // bars for the heaviest set of each of the last 8 sessions, and every session underneath
+  // a bar's fill: its share (0-100) of the tallest bar, in pixels so it keeps that proportion; 0 = nothing logged
+  var BAR_PX = 48;
+  function barFill(share) { return '<i style="height:' + (share ? Math.max(3, Math.round(share / 100 * BAR_PX)) : 3) + 'px"></i>'; }
+
+  // bars for the best set of each of the last 8 sessions, and every session underneath. A lift: the heaviest set.
+  // An erg machine: the fastest pace, and a taller bar is faster.
   function liftCard(l, ses, title) {
-    var top = function (s) { var b = bestOf([s]); return b ? b.weight : null; };
-    var shown = ses.slice(-8), max = 0;
-    shown.forEach(function (s) { max = Math.max(max, top(s) || 0); });
-    var weighed = ses.filter(function (s) { return top(s) !== null; });
+    var erg = isErg(l);
+    var top = function (s) { var b = erg ? bestPace([s], l.per) : bestOf([s]); return b ? (erg ? b.pace : b.weight) : null; };
+    var shown = ses.slice(-8), ref = null; // the heaviest weight, or the fastest pace, among the bars
+    shown.forEach(function (s) { var m = top(s); if (m !== null && (ref === null || (erg ? m < ref : m > ref))) ref = m; });
+    var counted = ses.filter(function (s) { return top(s) !== null; });
     var delta = '', flat = true;
-    if (weighed.length >= 2) {
-      var d = Math.round((top(weighed[weighed.length - 1]) - top(weighed[0])) * 100) / 100;
-      delta = (d > 0 ? '+' : '') + fmt(d, 2) + ' kg since ' + shortDay(weighed[0].day); flat = d <= 0;
+    if (counted.length >= 2) {
+      var first = top(counted[0]), latest = top(counted[counted.length - 1]), d;
+      if (erg) {
+        d = Math.round(first) - Math.round(latest); // seconds gained on the pace
+        delta = d ? Math.abs(d) + ' s ' + (d > 0 ? 'faster' : 'slower') : 'Same pace';
+      } else {
+        d = Math.round((latest - first) * 100) / 100;
+        delta = (d > 0 ? '+' : '') + fmt(d, 2) + ' kg';
+      }
+      delta += ' since ' + shortDay(counted[0].day); flat = d <= 0;
     }
     var h = '<div class="prog"><div class="prog-head"><h3>' + esc(title) + '</h3>' + (delta ? '<span class="delta' + (flat ? ' flat' : '') + '">' + esc(delta) + '</span>' : '') + '</div>';
-    if (max) {
+    if (ref !== null) {
       h += '<div class="bars" aria-hidden="true">';
       shown.forEach(function (s) {
-        var m = top(s), ht = m ? Math.max(6, Math.round(m / max * 100)) : 0;
+        var m = top(s), ht = m ? Math.max(6, Math.round((erg ? ref / m : m / ref) * 100)) : 0;
         var date = +s.day.slice(8) + '/' + +s.day.slice(5, 7);
-        h += '<div class="bar' + (ht ? '' : ' none') + '">' + (ht ? '<em>' + esc(fmt(m, 2)) + '</em>' : '') + '<i style="height:' + (ht || 5) + '%"></i><span>' + date + '</span></div>';
+        h += '<div class="bar' + (ht ? '' : ' none') + '">' + (ht ? '<em>' + esc(erg ? fmtTime(m) : fmt(m, 2)) + '</em>' : '') + barFill(ht) + '<span>' + date + '</span></div>';
       });
-      h += '</div>';
+      h += '</div>' + (erg ? '<p class="legend">Pace per ' + l.per + ' m. A taller bar is faster.</p>' : '');
     } else {
-      h += '<p class="legend">Add the kilos to see your bars.</p>';
+      h += '<p class="legend">' + (erg ? 'Add both time and meters to see your pace.' : 'Add the kilos to see your bars.') + '</p>';
     }
     h += '<details><summary>All sessions</summary>';
-    ses.slice().reverse().slice(0, 60).forEach(function (s) { h += '<div class="wk-line"><span>' + esc(shortDay(s.day)) + '</span><span>' + esc(setsText(s.sets)) + '</span></div>'; });
+    ses.slice().reverse().slice(0, 60).forEach(function (s) { h += '<div class="wk-line"><span>' + esc(shortDay(s.day)) + '</span><span>' + esc(setsText(s.sets, l)) + '</span></div>'; });
     return h + '</details></div>';
   }
 
@@ -587,10 +660,10 @@
       (ex.note ? '<div class="note">' + esc(ex.note) + '</div>' : '') + '</div>' +
       (ex.video ? '<a class="vid" href="' + esc(ex.video) + '" target="_blank" rel="noopener noreferrer">' + ICON.play + 'Video</a>' : '') + '</div>';
     if (prev) h += '<div class="last">Week ' + prev.week + ': <b>' + prev.sets.map(setText).filter(function (t) { return t !== '-'; }).join(', ') + '</b></div>';
-    h += '<div class="sets">' + SET_HEAD;
+    h += '<div class="sets">' + setHead(KG_REPS);
     for (var s = 1; s <= ex.sets; s++) {
       var k = S.wk + '|' + w.key + '|' + ex.key + '|' + s;
-      h += setRow('data-k', k, s, S.logs[k] || [null, null], prev ? prev.sets[s - 1] : [null, null], ex.name + ' set ' + s, readonly);
+      h += setRow('data-k', k, s, S.logs[k] || [null, null], prev ? prev.sets[s - 1] : [null, null], ex.name + ' set ' + s, readonly, KG_REPS);
     }
     return h + '</div></div>';
   }
@@ -622,9 +695,9 @@
       });
     });
     var plan = planProgressHtml();
-    var h = '<div class="head"><h2>Your progress</h2><p>The heaviest set of each session</p></div>';
-    if (!lifts && !plan) return h + '<div class="empty"><b>Log your first lift</b>Go to Train, tap a lift and type what you lifted.</div>';
-    if (lifts) h += '<div class="stats"><div class="stat"><b>' + Object.keys(days).length + '</b><span>days lifted</span></div><div class="stat"><b>' + sets + '</b><span>sets logged</span></div><div class="stat"><b>' + lifts + '</b><span>lifts tracked</span></div></div>' + cards;
+    var h = '<div class="head"><h2>Your progress</h2><p>The best set of each session</p></div>';
+    if (!lifts && !plan) return h + '<div class="empty"><b>Log your first exercise</b>Go to Train, tap one and type what you did.</div>';
+    if (lifts) h += '<div class="stats"><div class="stat"><b>' + Object.keys(days).length + '</b><span>days logged</span></div><div class="stat"><b>' + sets + '</b><span>sets logged</span></div><div class="stat"><b>' + lifts + '</b><span>exercises</span></div></div>' + cards;
     return h + plan;
   }
 
@@ -671,7 +744,7 @@
       '<div class="bars" aria-hidden="true">';
     perWeek.forEach(function (p) {
       var m = metric(p), ht = p.any && m && max ? Math.max(6, Math.round(m / max * 100)) : 0;
-      h += '<div class="bar' + (ht ? '' : ' none') + '">' + (ht ? '<em>' + esc(fmt(m, 1)) + '</em>' : '') + '<i style="height:' + (ht || 5) + '%"></i><span>' + p.week + '</span></div>';
+      h += '<div class="bar' + (ht ? '' : ' none') + '">' + (ht ? '<em>' + esc(fmt(m, 1)) + '</em>' : '') + barFill(ht) + '<span>' + p.week + '</span></div>';
     });
     h += '</div><details><summary>Week by week</summary>';
     perWeek.forEach(function (p) { if (p.any) h += '<div class="wk-line"><span>Week ' + p.week + '</span><span>' + esc(p.lines.join(', ')) + '</span></div>'; });
@@ -706,7 +779,7 @@
     var wk = S.week;
     if (!wk) return h + '<div class="skel"></div>';
     if (wk.error) return h + '<p class="empty">We could not load your classes. Pull down to try again later.</p>';
-    h += '<div class="mix"><div class="label">' + (g ? 'Your mix for ' + esc(g.label) : 'Your classes so far') + '</div>';
+    h += '<div class="mix"><div class="label">' + (g ? 'Ideal weekly plan for your goal' : 'Your classes so far') + '</div>';
     ZONES.forEach(function (z) {
       var k = z[0], done = wk.done[k] || 0, booked = wk.booked[k] || 0, target = g ? g[k] || 0 : 0;
       var dots = Math.max(target, done + booked);
@@ -904,6 +977,8 @@
   });
   app.addEventListener('change', function (e) {
     var t = e.target;
+    // once they leave a time box, show how it was understood ("730" becomes 7:30)
+    if (t && t.getAttribute && t.getAttribute('data-u') === 'time') { var secs = readTime(t.value); if (secs !== null && secs <= BOX.time.max) t.value = fmtTime(secs); }
     if (t && t.id === 'photo' && t.files && t.files[0]) onPhoto(t.files[0]);
     if (t && t.id === 'liftDay') {
       var d = t.value;
