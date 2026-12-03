@@ -249,7 +249,7 @@ export async function logsFor(env, pid, cycleId) {
   return (results || []).map((r) => [r.week, r.wkey, r.ekey, r.set_no, r.weight, r.reps]);
 }
 
-const num = (v, max, decimals) => {
+export const num = (v, max, decimals) => {
   if (v === null || v === undefined || v === '') return null;
   const x = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.'));
   if (!Number.isFinite(x) || x < 0 || x > max) return NaN;

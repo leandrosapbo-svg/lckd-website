@@ -142,6 +142,17 @@ const SCHEMA = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (pid, cycle_id, week, wkey, ekey, set_no)
   )`,
+  // One row per set of a main lift (lib/lifts.js), filed under the Doha day the member trained.
+  `CREATE TABLE IF NOT EXISTS lift_logs (
+    pid TEXT NOT NULL,
+    lift TEXT NOT NULL,
+    day TEXT NOT NULL,
+    set_no INTEGER NOT NULL,
+    weight REAL,
+    reps INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (pid, lift, day, set_no)
+  )`,
   // Body composition (InBody) results: typed in by a coach (source 'coach') or checked and saved by the member from their
   // printout (source 'member', lib/inbody.js). Kept forever; deleting only fills deleted_at.
   `CREATE TABLE IF NOT EXISTS track_scans (

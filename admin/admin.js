@@ -1032,18 +1032,29 @@
       (trk.d.canWrite ? ' <button type="button" class="trk-btn" style="min-height:28px;padding:0 8px;font-size:12px" data-trk-del="' + s.id + '">Remove</button>' : '') + '</span></div>';
   }
 
+  // one main lift: the heaviest set so far, how often, and when last
+  function liftLine(l) {
+    var b = l.best;
+    var how = l.load === 'db' ? ' each' : l.load === 'smith' ? ' in plates' : '';
+    return '<div class="trk-lift"><div><b>' + esc(l.name) + '</b><span>' + l.sessions + (l.sessions === 1 ? ' session' : ' sessions') + ', last ' + esc(dayMonth(l.last)) + '</span></div>' +
+      '<span class="kg">' + (b ? esc(b.weight) + ' kg' + how + (b.reps !== null ? ' x ' + esc(b.reps) : '') : 'no weight yet') + '</span></div>';
+  }
+
   function fillTrack() {
     var el = $('trkCard'), t = trk;
     if (!el || !t || !state.open || state.open.pid !== t.pid) return;
     var d = t.d, p = d.progress;
     var h = '<div class="trk-card"><div class="trk-top"><b>LCKD Track</b><span class="trk-chip' + (d.accounts.length ? ' on' : '') + '">' +
       (d.accounts.length ? 'Signed up' : 'Not signed up') + '</span></div>';
+    if (d.lifts && d.lifts.length) {
+      h += '<div class="trk-scans">' + d.lifts.map(liftLine).join('') + '</div>';
+    } else {
+      h += '<p class="trk-line">No main lifts logged yet.</p>';
+    }
     if (p && p.sets) {
       h += '<p class="trk-line">' + esc(p.cycle) + ', week ' + p.week + ' of ' + p.weeks + '. ' + p.sessions + (p.sessions === 1 ? ' workout' : ' workouts') + ' and ' + p.sets + ' sets logged' + (p.last ? ', last ' + esc(trkAgo(p.last)) : '') + '.</p>';
     } else if (p) {
       h += '<p class="trk-line">' + esc(p.cycle) + ': nothing logged yet.</p>';
-    } else {
-      h += '<p class="trk-line">No programme is live yet.</p>';
     }
     if (d.accounts.length) h += '<p class="trk-line">Signed in with ' + d.accounts.map(function (a) { return esc(a.email || 'an email'); }).join(', ') + '.</p>';
     if (d.scans.length) h += '<div class="trk-scans">' + d.scans.map(scanLine).join('') + '</div>';

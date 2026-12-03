@@ -16,6 +16,7 @@ import {
   logSummary, scansFor, addScan, deleteScan, isDate,
 } from '../lib/track.js';
 import { pendingCount, listRequests, decideRequest, accountsOf, unlinkMember } from '../lib/you.js';
+import { liftLogs, summariseLifts } from '../lib/lifts.js';
 import { dohaToday } from '../lib/data.js';
 
 const notReady = () => json({ error: 'The database is not connected.' }, 503);
@@ -133,7 +134,7 @@ export async function trackRoute(c, pathname) {
   return json({ error: 'Not found.' }, 404);
 }
 
-// What the student sheet shows: do they have a Track sign-in, how much they logged, their body scans.
+// What the student sheet shows: do they have a Track sign-in, their main lifts, how much of the plan they logged, their body scans.
 async function memberCard(env, pid, canWrite) {
   const accounts = await accountsOf(env, pid);
   const cyc = await currentCycle(env);
@@ -143,7 +144,7 @@ async function memberCard(env, pid, canWrite) {
     const clock = cycleClock(cyc.start, cyc.weeks, dohaToday());
     progress = { cycle: cyc.name, status: cyc.status, week: Math.min(clock.week, cyc.weeks), weeks: cyc.weeks, sets: sum.sets, sessions: sum.sessions, last: sum.last };
   }
-  return { accounts, progress, scans: await scansFor(env, pid, true), canWrite, today: dohaToday() };
+  return { accounts, lifts: summariseLifts(await liftLogs(env, pid)), progress, scans: await scansFor(env, pid, true), canWrite, today: dohaToday() };
 }
 
 export { isDate };

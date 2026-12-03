@@ -116,6 +116,29 @@ h1, h2, h3, p { margin: 0; }
 .cell input::placeholder { color: #5d5a52; font-weight: 400; }
 .cell .u { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 12px; pointer-events: none; }
 .cell input[readonly] { opacity: 0.7; }
+/* ---------- main lifts ---------- */
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.seg button { min-height: 40px; border: 0; border-radius: 10px; background: none; color: var(--dim); font-weight: 600; font-size: 14px; }
+.seg button[aria-pressed="true"] { background: var(--cream); color: var(--black); }
+.lifts { display: grid; gap: 8px; }
+.liftrow { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; min-height: 64px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.liftrow .ln { min-width: 0; }
+.liftrow .ln b { display: block; font-size: 16px; line-height: 1.25; }
+.liftrow .ln small { display: block; color: var(--dim); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.liftrow .best { flex: 0 0 auto; text-align: right; }
+.liftrow .best b { display: block; color: var(--teal); font-size: 20px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.liftrow .best small { color: var(--dim); font-size: 11px; }
+.liftrow .chev { flex: 0 0 auto; color: var(--dim); font-size: 22px; }
+.backbtn { background: none; border: 0; padding: 0 8px 0 0; min-height: 40px; color: var(--teal); font-weight: 600; font-size: 15px; }
+.page > #bestBox:empty, .page > #liftHist:empty { display: none; }
+.bestbox { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.bestbox span, .bestbox small { color: var(--dim); font-size: 13px; }
+.bestbox b { color: var(--teal); font-size: 20px; font-variant-numeric: tabular-nums; }
+.bestbox small { margin-left: auto; }
+label.label { display: block; }
+.cell input.bad { border-color: var(--bad); }
+.head.section { padding-top: 10px; }
+
 .empty { color: var(--dim); text-align: center; padding: 36px 16px; }
 .empty b { color: var(--cream); display: block; margin-bottom: 6px; font-size: 18px; }
 

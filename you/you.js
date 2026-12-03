@@ -50,10 +50,15 @@
     home: null,
     week: null, weekAt: 0,
     tab: 'train',
-    wk: 0,            // week shown on the Train tab
-    wo: '',           // workout key shown on the Train tab
+    view: 'lifts',    // Train tab: 'lifts' (main lifts) or 'plan' (the 6-week programme, when there is one)
+    lift: '',         // key of the main lift that is open
+    day: '',          // the day being logged on the open lift
+    rows: 0,          // set rows asked for with "Add a set"
+    lifts: {},        // 'lift|day|set' -> [weight|null, reps|null]
+    wk: 0,            // week shown on the 6-week plan
+    wo: '',           // workout key shown on the 6-week plan
     logs: {},         // 'week|wkey|ekey|set' -> [weight|null, reps|null]
-    outbox: {},       // same keys -> entry waiting to be saved
+    outbox: {},       // 'L|' + lift key, or a plan key -> entry waiting to be saved
     saving: false,
     draft: null       // a body result being checked before saving
   };
@@ -109,7 +114,7 @@
   function renderSignIn(code) {
     var o = S.opts;
     var html = '<div class="step"><div class="card"><div class="brand">LCKD</div><h1>Track your strength</h1>' +
-      '<p class="lede">Log your weights and reps through your 6-week cycle and watch them go up.</p>';
+      '<p class="lede">Log your weights and reps on the main lifts and watch them go up.</p>';
     if (code && SIGNIN_MSG[code]) html += '<p class="msg error" role="alert">' + esc(SIGNIN_MSG[code]) + '</p>';
     var iab = inAppBrowser();
     if (o.google) {
@@ -183,6 +188,10 @@
       S.home = r.data;
       S.logs = {};
       (r.data.logs || []).forEach(function (l) { S.logs[l[0] + '|' + l[1] + '|' + l[2] + '|' + l[3]] = [l[4], l[5]]; });
+      S.lifts = {};
+      (r.data.liftLogs || []).forEach(function (l) { S.lifts[l[0] + '|' + l[1] + '|' + l[2]] = [l[3], l[4]]; });
+      if (!S.day || S.day > r.data.today) S.day = r.data.today;
+      claimOutbox((r.data.email || '') + '/' + (r.data.first || ''));
       mergeOutbox();
       var c = r.data.cycle;
       S.wk = c ? Math.max(1, c.week || 1) : 0;
@@ -197,16 +206,32 @@
     try { S.outbox = JSON.parse(store('lckd_you_outbox') || '{}') || {}; } catch (e) { S.outbox = {}; }
   }
   function saveOutbox() { store('lckd_you_outbox', Object.keys(S.outbox).length ? JSON.stringify(S.outbox) : null); }
+  // unsent sets belong to whoever typed them: if someone else signs in on this phone, they must not receive them
+  function claimOutbox(owner) {
+    var was = store('lckd_you_owner');
+    if (was && was !== owner) { S.outbox = {}; saveOutbox(); }
+    store('lckd_you_owner', owner);
+  }
+  function isLiftKey(k) { return k.indexOf('L|') === 0; }
   function mergeOutbox() {
     // sets typed but not yet saved (last visit ended offline) win over what the server has
-    Object.keys(S.outbox).forEach(function (k) { var e = S.outbox[k]; S.logs[k] = [e.weight, e.reps]; });
+    Object.keys(S.outbox).forEach(function (k) {
+      var e = S.outbox[k];
+      if (isLiftKey(k)) S.lifts[k.slice(2)] = [e.weight, e.reps];
+      else S.logs[k] = [e.weight, e.reps];
+    });
   }
 
   var flushTimer = null;
   function queue(k) {
     var p = k.split('|');
-    var v = S.logs[k] || [null, null];
-    S.outbox[k] = { week: +p[0], w: p[1], e: p[2], set: +p[3], weight: v[0], reps: v[1] };
+    if (isLiftKey(k)) {
+      var l = S.lifts[k.slice(2)] || [null, null];
+      S.outbox[k] = { lift: p[1], day: p[2], set: +p[3], weight: l[0], reps: l[1] };
+    } else {
+      var v = S.logs[k] || [null, null];
+      S.outbox[k] = { week: +p[0], w: p[1], e: p[2], set: +p[3], weight: v[0], reps: v[1] };
+    }
     saveOutbox();
     setSaved('Saving...', '');
     clearTimeout(flushTimer);
@@ -221,8 +246,10 @@
     if (!keys.length) return;
     if (navigator.onLine === false) { setSaved('Offline. Will save later.', 'err'); return; }
     S.saving = true;
-    var batch = keys.slice(0, 80).map(function (k) { return { k: k, e: S.outbox[k] }; });
-    api('POST', '/api/you/log', { entries: batch.map(function (b) { return b.e; }) }).then(function (r) {
+    // main lifts and the 6-week plan are saved by different addresses: one kind per request
+    var lifting = isLiftKey(keys[0]);
+    var batch = keys.filter(function (k) { return isLiftKey(k) === lifting; }).slice(0, 80).map(function (k) { return { k: k, e: S.outbox[k] }; });
+    api('POST', lifting ? '/api/you/lift' : '/api/you/log', { entries: batch.map(function (b) { return b.e; }) }).then(function (r) {
       S.saving = false;
       if (r.status === 401 || r.status === 403) { setSaved('Signed out', 'err'); toast('Please sign in again.'); S.me = null; renderSignIn(); return; }
       if (r.ok) {
@@ -266,7 +293,7 @@
     return '<button class="tab" data-tab="' + key + '" aria-current="' + (S.tab === key) + '">' + ICON[key === 'week' ? 'week' : key] + '<span>' + label + '</span></button>';
   }
 
-  function renderTab() {
+  function renderTab(stay) {
     all('.tab').forEach(function (b) { b.setAttribute('aria-current', String(b.getAttribute('data-tab') === S.tab)); });
     var page = $('#page'); if (!page) return;
     var html = '';
@@ -276,11 +303,172 @@
     else html = bodyHtml();
     page.innerHTML = html;
     if (S.tab === 'week') ensureWeek();
-    window.scrollTo(0, 0);
+    if (!stay) window.scrollTo(0, 0);
   }
 
   /* ---------- Train ---------- */
   function cycle() { return S.home && S.home.cycle; }
+
+  function trainHtml() {
+    var c = cycle(), l = S.lift && liftOf(S.lift);
+    if (l) return liftHtml(l);
+    if (!c) return liftsHtml();
+    var sw = '<div class="seg" role="group" aria-label="What to log">' +
+      '<button data-view="lifts" aria-pressed="' + (S.view !== 'plan') + '">Main lifts</button>' +
+      '<button data-view="plan" aria-pressed="' + (S.view === 'plan') + '">6-week plan</button></div>';
+    return sw + (S.view === 'plan' ? planHtml() : liftsHtml());
+  }
+
+  /* ---------- Main lifts: any day, no programme needed ---------- */
+  var LOAD_HINT = {
+    bar: 'Type the total weight, bar included.',
+    db: 'Type the weight of one dumbbell.',
+    smith: 'Type the plates you added to the Smith machine.'
+  };
+
+  function liftGroups() { return (S.home && S.home.liftGroups) || []; }
+  function liftOf(key) {
+    var found = null;
+    liftGroups().forEach(function (g) { g.lifts.forEach(function (l) { if (l.key === key) found = l; }); });
+    return found;
+  }
+
+  function shortDay(d) {
+    if (S.home && d === S.home.today) return 'today';
+    return new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  }
+  function addDays(d, n) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+
+  // every day this lift was logged, oldest first: [{ day, bySet: { n: [w, r] }, sets: [[w, r]], maxSet }]
+  function sessionsOf(key) {
+    var days = {};
+    Object.keys(S.lifts).forEach(function (k) {
+      var p = k.split('|'); if (p[0] !== key) return;
+      var v = S.lifts[k]; if (!v || (v[0] === null && v[1] === null)) return;
+      (days[p[1]] = days[p[1]] || {})[p[2]] = v;
+    });
+    return Object.keys(days).sort().map(function (d) {
+      var nums = Object.keys(days[d]).map(Number).sort(function (a, b) { return a - b; });
+      return { day: d, bySet: days[d], sets: nums.map(function (n) { return days[d][n]; }), maxSet: nums[nums.length - 1] };
+    });
+  }
+
+  // the heaviest set of a session or of all sessions -> { weight, reps, day } or null. A set of 0 reps does not count.
+  function bestOf(sessions) {
+    var best = null;
+    sessions.forEach(function (s) {
+      s.sets.forEach(function (v) {
+        if (v[0] === null || v[0] <= 0 || v[1] === 0) return;
+        if (!best || v[0] > best.weight || (v[0] === best.weight && (v[1] || 0) > (best.reps || 0))) best = { weight: v[0], reps: v[1], day: s.day };
+      });
+    });
+    return best;
+  }
+
+  function setsText(sets) { return sets.map(setText).join(', '); }
+
+  function liftsHtml() {
+    var h = '<div class="head"><h2>Main lifts</h2><p>Tap a lift and type what you lifted.</p></div>';
+    liftGroups().forEach(function (g) {
+      h += '<div><div class="label">' + esc(g.name) + '</div><div class="lifts">';
+      g.lifts.forEach(function (l) {
+        var ses = sessionsOf(l.key), best = bestOf(ses), last = ses[ses.length - 1];
+        h += '<button class="liftrow" data-lift="' + esc(l.key) + '"><span class="ln"><b>' + esc(l.name) + '</b><small>' +
+          (last ? esc('Last, ' + shortDay(last.day) + ': ' + setsText(last.sets)) : 'Not logged yet') + '</small></span>' +
+          (best ? '<span class="best"><b>' + esc(fmt(best.weight, 2)) + '</b><small>best kg</small></span>' : '<span class="chev" aria-hidden="true">&#8250;</span>') + '</button>';
+      });
+      h += '</div></div>';
+    });
+    return h;
+  }
+
+  function bestHtml(ses) {
+    var b = bestOf(ses);
+    if (!b) return '';
+    return '<div class="bestbox"><span>Best so far</span><b>' + esc(fmt(b.weight, 2)) + ' kg' + (b.reps !== null ? ' x ' + esc(b.reps) : '') + '</b><small>' + esc(shortDay(b.day)) + '</small></div>';
+  }
+
+  function liftHtml(l) {
+    var ses = sessionsOf(l.key), day = S.day;
+    var cur = ses.filter(function (s) { return s.day === day; })[0];
+    var prev = ses.filter(function (s) { return s.day < day; }).pop();
+    var rows = Math.min(10, Math.max(3, S.rows, cur ? cur.maxSet : 0, prev ? prev.maxSet : 0));
+    var h = '<button class="backbtn" data-act="backLifts">&#8249; All lifts</button>' +
+      '<div class="head"><h2>' + esc(l.name) + '</h2><p>' + esc(LOAD_HINT[l.load] || '') + '</p></div>' +
+      '<div id="bestBox">' + bestHtml(ses) + '</div>' +
+      '<div><label class="label" for="liftDay">Day</label><input class="input" id="liftDay" type="date" value="' + esc(day) + '" max="' + esc(S.home.today) + '" min="' + esc(addDays(S.home.today, -365)) + '"></div>' +
+      '<div class="ex"><div class="last" style="margin-top:0">' + (prev ? 'Last time, ' + esc(shortDay(prev.day)) + ': <b>' + esc(setsText(prev.sets)) + '</b>' : 'No earlier session. Type your sets below.') + '</div><div class="sets">';
+    for (var s = 1; s <= rows; s++) {
+      var k = 'L|' + l.key + '|' + day + '|' + s;
+      var v = S.lifts[k.slice(2)] || [null, null];
+      var pv = (prev && prev.bySet[s]) || [null, null];
+      h += '<div class="set"><span class="n">Set ' + s + '</span>' +
+        '<div class="cell"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Set ' + s + ' kilos" data-l="' + esc(k) + '" data-f="0" value="' + esc(v[0] === null ? '' : fmt(v[0], 2)) + '" placeholder="' + esc(pv[0] === null ? '' : fmt(pv[0], 2)) + '"><span class="u">kg</span></div>' +
+        '<div class="cell"><input type="text" inputmode="numeric" autocomplete="off" aria-label="Set ' + s + ' reps" data-l="' + esc(k) + '" data-f="1" value="' + esc(v[1] === null ? '' : String(v[1])) + '" placeholder="' + esc(pv[1] === null ? '' : String(pv[1])) + '"><span class="u">reps</span></div></div>';
+    }
+    h += '</div>' + (rows < 10 ? '<button class="btn quiet" data-act="addSet" data-rows="' + rows + '">Add a set</button>' : '') +
+      '<p class="legend">Saved as you type. Clear both boxes to remove a set.</p></div>' +
+      '<div id="liftHist">' + (ses.length ? liftCard(l, ses, 'Your history') : '') + '</div>';
+    return h;
+  }
+
+  function onLiftInput(input) {
+    var k = input.getAttribute('data-l'), f = +input.getAttribute('data-f');
+    var raw = input.value.trim(), val = null;
+    if (raw !== '') {
+      val = num(raw);
+      if (val === null || val < 0 || val > (f === 1 ? 500 : 600)) { input.classList.add('bad'); setSaved('Check that number', 'err'); return; }
+      val = f === 1 ? Math.round(val) : Math.round(val * 100) / 100;
+    }
+    input.classList.remove('bad');
+    var cur = S.lifts[k.slice(2)] || [null, null];
+    cur = [cur[0], cur[1]]; cur[f] = val;
+    S.lifts[k.slice(2)] = cur;
+    queue(k);
+    // the best and the history follow along, without redrawing the boxes being typed in
+    var l = liftOf(S.lift); if (!l) return;
+    var ses = sessionsOf(l.key);
+    var b = $('#bestBox'); if (b) b.innerHTML = bestHtml(ses);
+    var hist = $('#liftHist'); if (hist) hist.innerHTML = ses.length ? liftCard(l, ses, 'Your history') : '';
+  }
+
+  // bars for the heaviest set of each of the last 8 sessions, and every session underneath
+  function liftCard(l, ses, title) {
+    var top = function (s) { var b = bestOf([s]); return b ? b.weight : null; };
+    var shown = ses.slice(-8), max = 0;
+    shown.forEach(function (s) { max = Math.max(max, top(s) || 0); });
+    var weighed = ses.filter(function (s) { return top(s) !== null; });
+    var delta = '', flat = true;
+    if (weighed.length >= 2) {
+      var d = Math.round((top(weighed[weighed.length - 1]) - top(weighed[0])) * 100) / 100;
+      delta = (d > 0 ? '+' : '') + fmt(d, 2) + ' kg since ' + shortDay(weighed[0].day); flat = d <= 0;
+    }
+    var h = '<div class="prog"><div class="prog-head"><h3>' + esc(title) + '</h3>' + (delta ? '<span class="delta' + (flat ? ' flat' : '') + '">' + esc(delta) + '</span>' : '') + '</div>';
+    if (max) {
+      h += '<div class="bars" aria-hidden="true">';
+      shown.forEach(function (s) {
+        var m = top(s), ht = m ? Math.max(6, Math.round(m / max * 100)) : 0;
+        var date = +s.day.slice(8) + '/' + +s.day.slice(5, 7);
+        h += '<div class="bar' + (ht ? '' : ' none') + '">' + (ht ? '<em>' + esc(fmt(m, 2)) + '</em>' : '') + '<i style="height:' + (ht || 5) + '%"></i><span>' + date + '</span></div>';
+      });
+      h += '</div>';
+    } else {
+      h += '<p class="legend">Add the kilos to see your bars.</p>';
+    }
+    h += '<details><summary>All sessions</summary>';
+    ses.slice().reverse().slice(0, 60).forEach(function (s) { h += '<div class="wk-line"><span>' + esc(shortDay(s.day)) + '</span><span>' + esc(setsText(s.sets)) + '</span></div>'; });
+    return h + '</details></div>';
+  }
+
+  function openLift(key) {
+    S.lift = key; S.rows = 0; S.day = S.home.today;
+    try { history.pushState({ lift: key }, ''); } catch (e) { /* the back button on the page still works */ }
+    renderTab();
+  }
+  function closeLift() { S.lift = ''; renderTab(); }
+  window.addEventListener('popstate', function () { if (S.home && S.lift) closeLift(); });
+
+  /* ---------- the 6-week plan ---------- */
 
   function workoutOf(c, key) { for (var i = 0; i < c.workouts.length; i++) if (c.workouts[i].key === key) return c.workouts[i]; return c.workouts[0]; }
 
@@ -289,9 +477,8 @@
     return Object.keys(S.logs).some(function (k) { var v = S.logs[k]; return k.indexOf(pre) === 0 && v && (v[0] !== null || v[1] !== null); });
   }
 
-  function trainHtml() {
+  function planHtml() {
     var c = cycle();
-    if (!c) return '<div class="empty"><b>No programme yet</b>Your coaches have not started a cycle. It will show up here as soon as they do.</div>';
     var h = '<div class="head"><h2>' + esc(c.name) + '</h2><p>' + cycleLine(c) + '</p></div>';
     if (c.state === 'upcoming') {
       h += '<div class="notice">This cycle has not started yet. Here is what is coming.</div>';
@@ -349,8 +536,8 @@
   function setText(v) {
     if (v[0] === null && v[1] === null) return '-';
     if (v[0] === null) return v[1] + ' reps';
-    if (v[1] === null) return fmt(v[0], 1) + ' kg';
-    return fmt(v[0], 1) + ' x ' + v[1];
+    if (v[1] === null) return fmt(v[0], 2) + ' kg';
+    return fmt(v[0], 2) + ' x ' + v[1];
   }
 
   function exerciseHtml(w, ex, readonly) {
@@ -388,16 +575,34 @@
 
   /* ---------- Progress ---------- */
   function progressHtml() {
+    var days = {}, sets = 0, lifts = 0, cards = '';
+    liftGroups().forEach(function (g) {
+      g.lifts.forEach(function (l) {
+        var ses = sessionsOf(l.key); if (!ses.length) return;
+        lifts++;
+        ses.forEach(function (s) { days[s.day] = 1; sets += s.sets.length; });
+        cards += liftCard(l, ses, l.name);
+      });
+    });
+    var plan = planProgressHtml();
+    var h = '<div class="head"><h2>Your progress</h2><p>The heaviest set of each session</p></div>';
+    if (!lifts && !plan) return h + '<div class="empty"><b>Log your first lift</b>Go to Train, tap a lift and type what you lifted.</div>';
+    if (lifts) h += '<div class="stats"><div class="stat"><b>' + Object.keys(days).length + '</b><span>days lifted</span></div><div class="stat"><b>' + sets + '</b><span>sets logged</span></div><div class="stat"><b>' + lifts + '</b><span>lifts tracked</span></div></div>' + cards;
+    return h + plan;
+  }
+
+  // the 6-week plan's own section, only once something is logged in it
+  function planProgressHtml() {
     var c = cycle();
-    if (!c) return '<div class="empty"><b>Nothing to show yet</b>Once your coaches start a cycle and you log a workout, your progress shows up here.</div>';
+    if (!c) return '';
     var sessions = {}, sets = 0, weeks = {};
     Object.keys(S.logs).forEach(function (k) {
       var v = S.logs[k]; if (!v || (v[0] === null && v[1] === null)) return;
       var p = k.split('|'); sets++; sessions[p[0] + '|' + p[1]] = 1; weeks[p[0]] = 1;
     });
-    var h = '<div class="head"><h2>Your progress</h2><p>' + esc(c.name) + '</p></div>' +
+    if (!sets) return '';
+    var h = '<div class="head section"><h2>6-week plan</h2><p>' + esc(c.name) + '</p></div>' +
       '<div class="stats"><div class="stat"><b>' + Object.keys(sessions).length + '</b><span>workouts</span></div><div class="stat"><b>' + sets + '</b><span>sets logged</span></div><div class="stat"><b>' + Object.keys(weeks).length + '</b><span>weeks active</span></div></div>';
-    if (!sets) return h + '<div class="empty"><b>Log your first workout</b>Go to Train, pick this week and type in what you lifted.</div>';
     c.workouts.forEach(function (w) { w.exercises.forEach(function (ex) { h += progCard(c, w, ex); }); });
     return h;
   }
@@ -611,14 +816,16 @@
 
   function signOut() {
     flush();
-    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; closeSheet(); renderSignIn(); });
+    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; S.lift = ''; S.tab = 'train'; closeSheet(); renderSignIn(); });
   }
 
   /* ---------- events ---------- */
   app.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-act],[data-tab],[data-week],[data-wo],[data-goal],[data-del]');
+    var t = e.target.closest('[data-act],[data-tab],[data-view],[data-lift],[data-week],[data-wo],[data-goal],[data-del]');
     if (!t) return;
-    if (t.hasAttribute('data-tab')) { S.tab = t.getAttribute('data-tab'); S.draft = null; renderTab(); return; }
+    if (t.hasAttribute('data-tab')) { S.tab = t.getAttribute('data-tab'); S.draft = null; S.lift = ''; renderTab(); return; }
+    if (t.hasAttribute('data-view')) { S.view = t.getAttribute('data-view'); renderTab(); return; }
+    if (t.hasAttribute('data-lift')) { openLift(t.getAttribute('data-lift')); return; }
     if (t.hasAttribute('data-week')) { S.wk = +t.getAttribute('data-week'); S.wo = ''; renderTab(); return; }
     if (t.hasAttribute('data-wo')) { S.wo = t.getAttribute('data-wo'); renderTab(); return; }
     if (t.hasAttribute('data-goal')) { chooseGoal(t.getAttribute('data-goal')); return; }
@@ -633,6 +840,11 @@
     if (act === 'reload') { boot(); }
     else if (act === 'signout') signOut();
     else if (act === 'account') accountSheet();
+    else if (act === 'backLifts') { if (history.state && history.state.lift) history.back(); else closeLift(); }
+    else if (act === 'addSet') {
+      S.rows = +t.getAttribute('data-rows') + 1; renderTab(true);
+      var inp = $('input[data-l$="|' + S.rows + '"][data-f="0"]'); if (inp) inp.focus();
+    }
     else if (act === 'typeScan') { S.draft = { fromPhoto: false, fields: { date: S.home.today }, warnings: [] }; renderTab(); }
     else if (act === 'cancelScan') { S.draft = null; renderTab(); }
     else if (act === 'confirm') {
@@ -653,10 +865,16 @@
   app.addEventListener('input', function (e) {
     var t = e.target;
     if (t.matches && t.matches('input[data-k]')) { t.setCustomValidity(''); onSetInput(t); }
+    else if (t.matches && t.matches('input[data-l]')) onLiftInput(t);
   });
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t && t.id === 'photo' && t.files && t.files[0]) onPhoto(t.files[0]);
+    if (t && t.id === 'liftDay') {
+      var d = t.value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > S.home.today || d < addDays(S.home.today, -365)) { t.value = S.day; toast('Pick a day from the past year.'); return; }
+      S.day = d; S.rows = 0; renderTab(true);
+    }
   });
 
   function sendCode(email, again) {

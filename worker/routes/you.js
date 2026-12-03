@@ -8,9 +8,10 @@
 //   GET  /api/you/me                      who is this browser and where are they in the sign-up
 //   POST /api/you/link                    "yes, that is me" on the confirm screen
 //   POST /api/you/request                 { pin, name }      no email match: ask the coaches to approve
-//   GET  /api/you/home                    the programme, their logs, their scans, their goal
+//   GET  /api/you/home                    the main lifts, the programme, their logs, their scans, their goal
 //   GET  /api/you/week                    this week's classes by zone (Strength / Cardio / Hybrid)
-//   POST /api/you/log                     { entries: [{ week, w, e, set, weight, reps }] }
+//   POST /api/you/lift                    { entries: [{ lift, day, set, weight, reps }] }   a main lift, any day
+//   POST /api/you/log                     { entries: [{ week, w, e, set, weight, reps }] }  the 6-week programme
 //   POST /api/you/goal                    { goal }
 //   POST /api/you/scan/read               { type, image(base64) }   reads an InBody printout photo -> numbers to check (photo not kept)
 //   POST /api/you/scan                    { date, weight, fatPct, ... }  saves a result the member checked
@@ -37,6 +38,7 @@ import {
   addScan, deleteScan, suggestGoal,
 } from '../lib/track.js';
 import { photoReady, readInbody } from '../lib/inbody.js';
+import { LIFT_GROUPS, liftLogs, saveLiftLogs } from '../lib/lifts.js';
 
 const enc = new TextEncoder();
 const STATE_COOKIE = 'lckd_you_oauth';
@@ -237,6 +239,8 @@ async function home(c) {
     goal: mem ? mem.goal : '',
     goals,
     today,
+    liftGroups: LIFT_GROUPS,
+    liftLogs: await liftLogs(env, m.pid),
     cycle: cv ? cv.view : null,
     logs: cv ? await logsFor(env, m.pid, cycle.id) : [],
     scans,
@@ -263,6 +267,17 @@ async function log(c) {
   const cycle = await currentCycle(c.env);
   if (!cycle) return json({ error: 'There is no programme right now.' }, 409);
   const r = await saveLogs(c.env, m.pid, cycle, parsePlan(cycle.planText), b.entries);
+  if (r.error) return json({ error: r.error }, 400);
+  return json({ ok: true, saved: r.saved });
+}
+
+async function lift(c) {
+  if (!sameOrigin(c.request)) return json({ error: 'Not allowed.' }, 403);
+  const m = await member(c);
+  if (m.res) return m.res;
+  const b = await readBody(c.request, 20000);
+  if (!b || !Array.isArray(b.entries)) return json({ error: 'Bad request.' }, 400);
+  const r = await saveLiftLogs(c.env, m.pid, b.entries);
   if (r.error) return json({ error: r.error }, 400);
   return json({ ok: true, saved: r.saved });
 }
@@ -345,6 +360,7 @@ export async function youRoute(c, pathname) {
     case '/api/you/request': return post ? pinRequest(c) : bad();
     case '/api/you/home': return get ? home(c) : bad();
     case '/api/you/week': return get ? week(c) : bad();
+    case '/api/you/lift': return post ? lift(c) : bad();
     case '/api/you/log': return post ? log(c) : bad();
     case '/api/you/goal': return post ? goal(c) : bad();
     case '/api/you/scan/read': return post ? scanRead(c) : bad();
