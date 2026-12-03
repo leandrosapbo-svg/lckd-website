@@ -13,7 +13,7 @@ import { hasDb } from '../lib/coaches.js';
 import { validPid } from '../lib/comments.js';
 import {
   parsePlan, validateCycleFields, saveCycle, activateCycle, endCycle, getCycle, listCycles, currentCycle, cycleClock, cycleLogCount,
-  logSummary, scansFor, addScan, deleteScan, isDate,
+  logSummary, scansFor, addScan, deleteScan, isDate, getMember, DEFAULT_GOALS,
 } from '../lib/track.js';
 import { pendingCount, listRequests, decideRequest, accountsOf, unlinkMember } from '../lib/you.js';
 import { liftLogs, summariseLifts } from '../lib/lifts.js';
@@ -134,7 +134,8 @@ export async function trackRoute(c, pathname) {
   return json({ error: 'Not found.' }, 404);
 }
 
-// What the student sheet shows: do they have a Track sign-in, their main lifts, how much of the plan they logged, their body scans.
+// What the student sheet shows: do they have a Track sign-in, the goal they chose, their main lifts, how much of the
+// plan they logged, their body scans. (This week's classes come with the student's history: routes/student.js.)
 async function memberCard(env, pid, canWrite) {
   const accounts = await accountsOf(env, pid);
   const cyc = await currentCycle(env);
@@ -144,7 +145,12 @@ async function memberCard(env, pid, canWrite) {
     const clock = cycleClock(cyc.start, cyc.weeks, dohaToday());
     progress = { cycle: cyc.name, status: cyc.status, week: Math.min(clock.week, cyc.weeks), weeks: cyc.weeks, sets: sum.sets, sessions: sum.sessions, last: sum.last };
   }
-  return { accounts, lifts: summariseLifts(await liftLogs(env, pid)), progress, scans: await scansFor(env, pid, true), canWrite, today: dohaToday() };
+  // the same list of goals the member picks from, so both sides name it the same way
+  const goals = cyc ? parsePlan(cyc.planText).goals : DEFAULT_GOALS;
+  const mem = await getMember(env, pid);
+  const chosen = mem && mem.goal ? goals.find((g) => g.key === mem.goal) : null;
+  const goal = chosen ? { label: chosen.label, S: chosen.S, C: chosen.C, H: chosen.H } : null;
+  return { accounts, goal, lifts: summariseLifts(await liftLogs(env, pid)), progress, scans: await scansFor(env, pid, true), canWrite, today: dohaToday() };
 }
 
 export { isDate };

@@ -524,6 +524,24 @@ input[type=text], input[type=password] {
 .trk-chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--dim); }
 .trk-chip.on { color: #6ee7a0; border-color: #1d5a3a; }
 .trk-line { margin-top: 8px; color: var(--dim); font-size: 14px; line-height: 1.4; }
+.trk-goal { display: flex; align-items: baseline; gap: 10px; margin-top: 12px; font-size: 16px; }
+.trk-goal span { color: var(--dim); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; }
+.trk-goal i { font-style: normal; color: var(--dim); font-size: 14px; }
+.trk-mix { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.trk-week, .trk-key { color: var(--dim); font-size: 12px; }
+.trk-week { margin-bottom: 4px; }
+.trk-key { margin-top: 4px; }
+.trk-mix + .trk-line { border-top: 1px solid var(--line); padding-top: 10px; }
+.trk-mixrow { display: grid; grid-template-columns: 72px 1fr auto; gap: 10px; align-items: center; min-height: 28px; font-size: 14px; }
+.trk-pips { display: flex; flex-wrap: wrap; gap: 5px; }
+.trk-pips i { width: 15px; height: 15px; border-radius: 50%; border: 2px solid #454545; }
+.trk-mixrow .n { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+.trk-mixrow .n b { color: var(--cream); }
+.trk-mixrow.zS { --zone: #f5b84b; }
+.trk-mixrow.zC { --zone: #5aa9ff; }
+.trk-mixrow.zH { --zone: #b79cff; }
+.trk-pips i.done { background: var(--zone); border-color: var(--zone); }
+.trk-pips i.booked { border: 2px dashed var(--zone); }
 .trk-scans { margin-top: 10px; border-top: 1px solid var(--line); }
 .trk-scan { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .trk-scan span:first-child { color: var(--dim); white-space: nowrap; }

@@ -1040,12 +1040,32 @@
       '<span class="kg">' + (b ? esc(b.weight) + ' kg' + how + (b.reps !== null ? ' x ' + esc(b.reps) : '') : 'no weight yet') + '</span></div>';
   }
 
+  var TRK_ZONES = [['S', 'Strength', 'zS'], ['C', 'Cardio', 'zC'], ['H', 'Hybrid', 'zH']];
+
+  // the goal the member picked on lckd.qa/you, and this studio week's classes by zone measured against it
+  function weekBlock(goal, wk) {
+    var h = '<p class="trk-goal"><span>Goal</span>' + (goal ? '<b>' + esc(goal.label) + '</b>' : '<i>Not chosen yet</i>') + '</p>';
+    if (!wk) return h;
+    h += '<div class="trk-mix"><p class="trk-week">This week, ' + esc(dayMonth(wk.from)) + ' to ' + esc(dayMonth(wk.to)) + '</p>';
+    var drawn = false;
+    TRK_ZONES.forEach(function (z) {
+      var done = wk.done[z[0]] || 0, booked = wk.booked[z[0]] || 0, target = goal ? goal[z[0]] || 0 : 0, pips = '';
+      for (var i = 0; i < Math.max(target, done + booked); i++) pips += '<i' + (i < done ? ' class="done"' : i < done + booked ? ' class="booked"' : '') + '></i>';
+      if (pips) drawn = true;
+      var said = z[1] + ': ' + done + ' attended' + (goal ? ' of ' + target : '') + ', ' + booked + ' booked';
+      h += '<div class="trk-mixrow ' + z[2] + '" role="img" aria-label="' + said + '" title="' + said + '"><span>' + z[1] + '</span><span class="trk-pips">' + pips + '</span>' +
+        '<span class="n"><b>' + done + '</b>' + (goal ? ' / ' + target : '') + '</span></div>';
+    });
+    return h + (drawn ? '<p class="trk-key">Filled = attended, dashed = booked.</p>' : '') + '</div>';
+  }
+
   function fillTrack() {
     var el = $('trkCard'), t = trk;
     if (!el || !t || !state.open || state.open.pid !== t.pid) return;
-    var d = t.d, p = d.progress;
+    var d = t.d, p = d.progress, saved = state.hist[t.pid];
     var h = '<div class="trk-card"><div class="trk-top"><b>LCKD Track</b><span class="trk-chip' + (d.accounts.length ? ' on' : '') + '">' +
       (d.accounts.length ? 'Signed up' : 'Not signed up') + '</span></div>';
+    h += weekBlock(d.goal, saved && saved.data.week);
     if (d.lifts && d.lifts.length) {
       h += '<div class="trk-scans">' + d.lifts.map(liftLine).join('') + '</div>';
     } else {

@@ -10,6 +10,7 @@ import { directoryEntry } from '../lib/directory.js';
 import { phoneLabel, whatsappNumber } from '../lib/search.js';
 import { hasDb } from '../lib/coaches.js';
 import { lastTalk } from '../lib/talks.js';
+import { weekMix } from '../lib/track.js';
 
 // Lookups per request: 39 for the history (see lib/studentdata.js), plus 8 when the search list is not in memory yet
 // (phone and gender come from it). The free plan allows 50.
@@ -57,6 +58,7 @@ export async function onRequestGet({ request, env }) {
     limitedSince: profile ? null : oldestSaved,
     plan: (profile && profile.plan) || [],
     summary,
+    week: weekMix(rows, today), // this studio week's classes by zone, for the LCKD Track card (no extra lookups)
     recent: rows.slice(0, RECENT),
     total: rows.length,
   });
