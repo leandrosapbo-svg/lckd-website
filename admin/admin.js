@@ -17,7 +17,7 @@
   var HIST_CACHE_MS = 2 * 60 * 1000; // a student's history is reused for this long, then read again
   var SEARCH_DELAY = 220;            // wait for a pause in typing before searching
 
-  var state = { date: null, data: null, reqId: 0, open: null, lastFocus: null, loadedAt: 0, autoScroll: false, hist: {}, studentsScroll: 0, me: null, meLoading: false, auth: null, coaches: [] };
+  var state = { date: null, data: null, reqId: 0, open: null, lastFocus: null, loadedAt: 0, autoScroll: false, hist: {}, studentsScroll: 0, me: null, meLoading: false, auth: null, coaches: [], loy: null, loyBusy: false };
   var pendingNotice = ''; // a message for the login screen (set when Google sends the coach back with a problem)
   var search = { id: 0, timer: 0, openIfOne: false, shown: 0 };
 
@@ -80,6 +80,7 @@
     state.data = null;
     state.hist = {};
     state.me = null;
+    state.loy = null;
     resetSearch();
     $('main').hidden = true;
     $('login').hidden = false;
@@ -325,6 +326,7 @@
       '<div class="sum-top"><div class="sum-main"><span class="sum-n">' + dayTotal + '</span><span class="sum-l">booked in ' + classes.length + ' classes</span></div></div>' +
       typeGrid(dayTypes) +
       '</div>';
+    if (isToday) html += '<div id="loySlot">' + loyRowHtml() + '</div>';
 
     classes.forEach(function (c, i) {
       var s = all[i], st = states[i], total = s.total;
@@ -355,6 +357,7 @@
     });
 
     $('content').innerHTML = html;
+    if (isToday) loadLoyRow();
     if (state.autoScroll) {
       state.autoScroll = false;
       // Today: make sure the class that is on now / up next is visible without scrolling
@@ -868,6 +871,7 @@
       ? 'Last chat: <b>' + esc(firstNameOf(h.lastChat.by)) + '</b>, ' + esc(dayMonth(h.lastChat.day))
       : 'No chat recorded yet') + '</p>';
     html += '<section class="notes" id="notes" aria-live="polite"><div class="skel" style="height:72px"></div></section>';
+    html += '<section class="loy" id="loyCard" aria-live="polite"></section>'; // stays empty while the loyalty card is off
     html += '<section class="trk" id="trkCard" aria-live="polite"><div class="skel" style="height:72px"></div></section>';
 
     if (!s.booked) {
@@ -910,6 +914,7 @@
     $('sheetBody').innerHTML = html;
     startBirthday();
     if (state.open && state.open.pid) loadTrack(state.open.pid);
+    if (state.open && state.open.pid) loadLoyCard(state.open.pid);
     if (state.open && state.open.pid) {
       if (noteState && noteState.pid === state.open.pid) fillNotesSummary(); // show what we already have, then refresh it
       loadNotes(state.open.pid);
@@ -997,6 +1002,100 @@
       '\n\nAll of us at LCKD wish you an amazing day and a strong year ahead. See you in class!';
   }
   function firstNameOf(name) { return String(name || '').trim().split(/\s+/)[0] || 'this student'; }
+
+  /* ---------- Loyalty card: a line on today's page, and the member's card on the student page ---------- */
+  var LOY_REWARD = { shake: 'Free protein shake', pt: 'Free PT session', 'class': 'Free class for a friend', month: 'One month free' };
+  var LOY_NEXT = { shake: 'a free shake', pt: 'a free PT session', 'class': '10 free friend classes', month: 'a free month' };
+  var LOY_ORDER = ['month', 'pt', 'class', 'shake'];
+  var LOY_FRESH_MS = 5 * 60 * 1000;
+  var loyS = null; // the open student's card: { pid, d: server answer }
+
+  // "Loyalty card · 2 to reward · 3 to message". Until the card is live the server only answers the owner (a preview).
+  function loyRowHtml() {
+    var l = state.loy && state.loy.d;
+    if (!l || !l.active) return '';
+    var r = (l.owed || []).length, m = (l.away || []).filter(function (p) { return !p.sent; }).length, bits = [];
+    if (r) bits.push(r + ' to reward');
+    if (m) bits.push(m + ' to message');
+    var due = bits.length > 0;
+    var text = (due ? bits.join(' · ') : 'Nothing waiting') + (l.live ? '' : ' · only you see this');
+    return '<a class="loyrow' + (due ? ' due' : '') + '" href="/admin/loyalty/"><b>Loyalty card</b><span>' + esc(text) + '</span><i aria-hidden="true">›</i></a>';
+  }
+
+  function loadLoyRow() {
+    if (state.loyBusy || (state.loy && Date.now() - state.loy.at < LOY_FRESH_MS)) return;
+    state.loyBusy = true;
+    api('/api/admin/loyalty').then(function (r) {
+      state.loy = { at: Date.now(), d: r.ok ? r.body : null };
+      if ($('loySlot')) $('loySlot').innerHTML = loyRowHtml();
+    }).catch(function () { /* the line is left out this time */ }).then(function () { state.loyBusy = false; });
+  }
+
+  function loadLoyCard(pid) {
+    if (loyS && loyS.pid !== pid) loyS = null;
+    if (loyS) fillLoyCard();
+    api('/api/admin/loyalty?pid=' + encodeURIComponent(pid)).then(function (r) {
+      if (r.status === 401) { showLogin(); return; }
+      if (!state.open || state.open.pid !== pid || !r.ok) return;
+      loyS = { pid: pid, d: r.body };
+      fillLoyCard();
+    }).catch(function () { /* the card is left out this time */ });
+  }
+
+  // one row of ten stamps: filled up to `pos`, the two reward places ringed
+  function loySide(label, side, marks) {
+    var pips = '';
+    for (var i = 1; i <= 10; i++) pips += '<i class="' + (i <= side.pos ? 'on ' : '') + (marks.indexOf(i) >= 0 ? 'mark' : '') + '"></i>';
+    var next = side.next.togo + ' to ' + LOY_NEXT[side.next.reward];
+    return '<div class="loy-side"><p><b>' + esc(label) + ' ' + side.pos + ' / 10</b><span>' + esc(next) + '</span></p>' +
+      '<div class="loy-pips" role="img" aria-label="' + esc(label + ': ' + side.pos + ' of 10, ' + next) + '">' + pips + '</div></div>';
+  }
+
+  function fillLoyCard() {
+    var el = $('loyCard'), t = loyS;
+    if (!el || !t || !state.open || state.open.pid !== t.pid) return;
+    var c = t.d.card;
+    if (!c || !c.active) { el.innerHTML = ''; return; }
+    var h = '<div class="trk-card"><div class="trk-top"><b>Loyalty card' + (c.live ? '' : ' (only you)') + '</b><a class="loy-all" href="/admin/loyalty/">All members ›</a></div>';
+    h += loySide('Visits', c.visit, [5, 10]) + loySide('Paid months', c.member, [6, 10]);
+    h += '<p class="trk-line">' + (c.first ? c.visits + (c.visits === 1 ? ' class' : ' classes') + ' since ' + esc(dayMonth(c.first)) : 'No classes counted yet') +
+      (c.doubled ? ', ' + c.doubled + ' counted double' : '') + '.' +
+      (c.doubles.times.length && c.doublesFrom ? ' Double stamps this week: ' + esc(c.doubles.times.join(', ')) + '.' : '') + '</p>';
+    LOY_ORDER.forEach(function (k) {
+      var n = c.rewards[k].owed;
+      if (!n) return;
+      h += '<div class="loy-prize"><span>' + esc(LOY_REWARD[k] + (k === 'class' ? ' · ' + n + ' left' : n > 1 ? ' × ' + n : '')) + '</span>' +
+        (t.d.canWrite ? '<button type="button" class="trk-btn good" data-loy-give="' + k + '">Given</button>' : '<span class="trk-chip">waiting</span>') + '</div>';
+    });
+    c.given.slice(0, 5).forEach(function (g) {
+      h += '<div class="loy-given"><span>' + esc(LOY_REWARD[g.reward]) + ', given ' + esc(dayMonth(g.day)) + ' by ' + esc(firstNameOf(g.by)) + '</span>' +
+        (g.canUndo ? '<button type="button" class="trk-btn" data-loy-undo="' + g.id + '">Undo</button>' : '') + '</div>';
+    });
+    el.innerHTML = h + '</div>';
+  }
+
+  function loyPost(body) {
+    return api('/api/admin/loyalty', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
+      if (r.status === 401) { showLogin(); return; }
+      if (!r.ok) alert(r.body.error || 'That did not work.');
+      state.loy = null; // the line on today's page is out of date now
+      if ($('loySlot')) loadLoyRow();
+      if (state.open && state.open.pid) loadLoyCard(state.open.pid);
+    }).catch(function () { alert('No connection. Nothing was saved.'); fillLoyCard(); });
+  }
+
+  function loyClick(btn) {
+    if (!loyS || btn.disabled) return;
+    var k = btn.getAttribute('data-loy-give');
+    if (k) {
+      if (!window.confirm(LOY_REWARD[k] + ': mark as given to ' + ((state.open && state.open.name) || 'this member') + '?')) return;
+      btn.disabled = true;
+      loyPost({ action: 'give', pid: loyS.pid, reward: k });
+    } else if (window.confirm('Take this back? The reward will be waiting again.')) {
+      btn.disabled = true;
+      loyPost({ action: 'undo', id: +btn.getAttribute('data-loy-undo') });
+    }
+  }
 
   /* ---------- LCKD Track card on the student page: sign-in, progress, body scans ---------- */
   var trk = null; // { pid, d: server answer, adding: bool, msg }
@@ -1434,6 +1533,8 @@
         (state.auth && state.auth.google ? ' Sign in with Google to put your own name on what you do.' : '') + '</p>';
       if (state.auth && state.auth.google) html += '<a class="sbtn solid" href="/api/admin/auth/google">Sign in with Google</a>';
     }
+    // until the card is live, only the owner has it
+    if (me.role === 'owner' || (state.loy && state.loy.d && state.loy.d.active)) html += '<a class="sbtn" href="/admin/loyalty/">Loyalty card</a>';
     html += '<button type="button" class="sbtn" data-signout>Sign out</button>';
     $('sheetBody').innerHTML = html;
   }
@@ -1672,6 +1773,8 @@
     }
     var talkBtn = t.closest('[data-talk]');
     if (talkBtn) { toggleTalk(talkBtn); return; }
+    var loyBtn = t.closest('[data-loy-give], [data-loy-undo]');
+    if (loyBtn) { loyClick(loyBtn); return; }
     var info = t.closest('.info, .nbadge, .tt-body');
     if (info) {
       state.studentsScroll = $('sheetPanel').scrollTop;

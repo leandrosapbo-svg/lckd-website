@@ -10,6 +10,7 @@
 //   POST /api/you/request                 { pin, name }      no email match: ask the coaches to approve
 //   GET  /api/you/home                    the main lifts, the programme, their logs, their scans, their goal
 //   GET  /api/you/week                    this week's classes by zone (Strength / Cardio / Hybrid)
+//   GET  /api/you/card                    their loyalty card (until it is live: only for the owner's email)
 //   POST /api/you/lift                    { entries: [{ lift, day, set, weight, reps }] }   a main lift, any day
 //   POST /api/you/log                     { entries: [{ week, w, e, set, weight, reps }] }  the 6-week programme
 //   POST /api/you/goal                    { goal }
@@ -39,6 +40,7 @@ import {
 } from '../lib/track.js';
 import { photoReady, readInbody } from '../lib/inbody.js';
 import { LIFT_GROUPS, liftLogs, saveLiftLogs } from '../lib/lifts.js';
+import { getLive, memberCard } from '../lib/loyalty.js';
 
 const enc = new TextEncoder();
 const STATE_COOKIE = 'lckd_you_oauth';
@@ -206,6 +208,15 @@ async function member({ request, env }) {
   return { pid: r.pid, who };
 }
 
+// Who gets the loyalty card: every member once the owner has gone live. Until then only the member account that signed in
+// with the owner's email (OWNER_EMAIL), so the owner can see what members will see.
+async function loyaltyFor(env, who) {
+  const st = await getLive(env);
+  if (st.live) return { show: true, st };
+  const owner = env.OWNER_EMAIL ? await makeEmailHash(env, env.OWNER_EMAIL) : '';
+  return { show: !!owner && who.hash === owner, st };
+}
+
 export function cycleView(cycle, today) {
   if (!cycle) return null;
   const plan = parsePlan(cycle.planText);
@@ -233,7 +244,10 @@ async function home(c) {
   await touchMember(env, m.pid);
   const goals = cv ? cv.plan.goals : DEFAULT_GOALS;
   const scans = await scansFor(env, m.pid, false);
+  let loyalty = false; // whether they get the Rewards tab
+  try { loyalty = (await loyaltyFor(env, m.who)).show; } catch (x) { loyalty = false; }
   return json({
+    loyalty,
     first: e ? firstName(e.name) : '',
     email: m.who.hint,
     goal: mem ? mem.goal : '',
@@ -256,6 +270,16 @@ async function week(c) {
   const s = await loadStudent(c.env, m.pid, today);
   const mix = weekMix(s.rows, today);
   return json({ from: mix.from, to: mix.to, done: mix.done, booked: mix.booked });
+}
+
+// Their own loyalty card. Coach names stay on the coaches' side.
+async function card(c) {
+  const m = await member(c);
+  if (m.res) return m.res;
+  const l = await loyaltyFor(c.env, m.who);
+  if (!l.show) return json({ active: false });
+  const x = await memberCard(c.env, m.pid, dohaToday(), l.st);
+  return json({ ...x, given: x.given.map((g) => ({ reward: g.reward, day: g.day })), plans: x.plans.map((p) => ({ bought: p.bought, months: p.months })) });
 }
 
 async function log(c) {
@@ -360,6 +384,7 @@ export async function youRoute(c, pathname) {
     case '/api/you/request': return post ? pinRequest(c) : bad();
     case '/api/you/home': return get ? home(c) : bad();
     case '/api/you/week': return get ? week(c) : bad();
+    case '/api/you/card': return get ? card(c) : bad();
     case '/api/you/lift': return post ? lift(c) : bad();
     case '/api/you/log': return post ? log(c) : bad();
     case '/api/you/goal': return post ? goal(c) : bad();

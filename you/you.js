@@ -39,6 +39,7 @@
     progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/></svg>',
     week: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
     body: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><path d="M5 21l2-9 5-2 5 2 2 9M9 13v8M15 13v8"/></svg>',
+    rewards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>',
     play: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
     google: '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>'
   };
@@ -49,6 +50,7 @@
     me: null,
     home: null,
     week: null, weekAt: 0,
+    card: null, cardAt: 0, // the loyalty card
     tab: 'train',
     view: 'lifts',    // Train tab: 'lifts' (the exercises) or 'plan' (the 6-week programme, when there is one)
     lift: '',         // key of the exercise that is open
@@ -293,12 +295,13 @@
       '<div style="display:flex;align-items:center;gap:10px"><span id="saved" class="saved"></span>' +
       '<button class="avatar" data-act="account" aria-label="Account">' + esc((first[0] || '?').toUpperCase()) + '</button></div></header>' +
       '<div id="page" class="page"></div>' +
-      '<nav class="tabs" aria-label="Sections">' + tabBtn('train', 'Train') + tabBtn('progress', 'Progress') + tabBtn('week', 'This week') + tabBtn('body', 'Body') + '</nav>';
+      '<nav class="tabs" aria-label="Sections">' + tabBtn('train', 'Train') + tabBtn('progress', 'Progress') + tabBtn('week', 'This week') + (h.loyalty ? tabBtn('rewards', 'Rewards') : '') + tabBtn('body', 'Body') + '</nav>';
+    if (S.tab === 'rewards' && !h.loyalty) S.tab = 'train';
     renderTab();
   }
 
   function tabBtn(key, label) {
-    return '<button class="tab" data-tab="' + key + '" aria-current="' + (S.tab === key) + '">' + ICON[key === 'week' ? 'week' : key] + '<span>' + label + '</span></button>';
+    return '<button class="tab" data-tab="' + key + '" aria-current="' + (S.tab === key) + '">' + ICON[key] + '<span>' + label + '</span></button>';
   }
 
   function renderTab(stay) {
@@ -308,9 +311,11 @@
     if (S.tab === 'train') html = trainHtml();
     else if (S.tab === 'progress') html = progressHtml();
     else if (S.tab === 'week') html = weekHtml();
+    else if (S.tab === 'rewards') html = rewardsHtml();
     else html = bodyHtml();
     page.innerHTML = html;
     if (S.tab === 'week') ensureWeek();
+    if (S.tab === 'rewards') ensureCard();
     if (!stay) window.scrollTo(0, 0);
   }
 
@@ -811,6 +816,74 @@
     var p = $('#page'); if (p && S.tab === 'week') p.innerHTML = weekHtml();
   }
 
+  /* ---------- Rewards (the loyalty card) ---------- */
+  function ensureCard() {
+    if (S.card && !S.card.error && Date.now() - S.cardAt < 60000) return;
+    var show = function () { if (S.tab === 'rewards') { var p = $('#page'); if (p) p.innerHTML = rewardsHtml(); } };
+    api('GET', '/api/you/card').then(function (r) {
+      S.card = r.ok ? r.data : { error: true }; S.cardAt = Date.now(); show();
+    }).catch(function () { S.card = { error: true }; show(); });
+  }
+
+  var PRIZE = {
+    shake: { icon: '&#129380;', short: 'Shake', one: 'Free protein shake', many: 'free protein shakes' },
+    pt: { icon: '&#127947;', short: 'PT', one: 'Free PT session', many: 'free PT sessions' },
+    class: { icon: '&#127873;', short: '10 classes', one: 'Free class for a friend', many: 'free classes for friends' },
+    month: { icon: '&#127942;', short: 'Free month', one: 'Free month', many: 'free months' }
+  };
+  var NEXT_TEXT = { shake: 'a free protein shake', pt: 'a free PT session', class: '10 free classes to give to friends', month: 'a free month' };
+
+  // ten stamps; the two that win something carry their prize
+  function stampsHtml(side, first, firstAt, second, what) {
+    var h = '<ol class="stamps" aria-label="' + side.pos + ' of 10 ' + what + '">';
+    for (var i = 1; i <= 10; i++) {
+      var prize = i === firstAt ? PRIZE[first] : i === 10 ? PRIZE[second] : null;
+      h += '<li class="' + (i <= side.pos ? 'on' : '') + (prize ? ' prize' : '') + '"><span aria-hidden="true">' + (prize ? prize.icon : i <= side.pos ? '&#10003;' : i) + '</span>' +
+        (prize ? '<small>' + esc(prize.short) + '</small>' : '') + '</li>';
+    }
+    return h + '</ol>';
+  }
+
+  function cardBlock(title, side, first, firstAt, second, unit) {
+    var togo = side.next.togo;
+    return '<div class="mix"><div class="cardhead"><div class="label">' + esc(title) + '</div><span>' + side.pos + ' / 10' + (side.card > 1 ? ', card ' + side.card : '') + '</span></div>' +
+      stampsHtml(side, first, firstAt, second, unit + 's') +
+      '<p class="nextline"><b>' + togo + ' more ' + unit + (togo === 1 ? '' : 's') + '</b> for ' + esc(NEXT_TEXT[side.next.reward]) + '.</p></div>';
+  }
+
+  function rewardsHtml() {
+    var c = S.card;
+    var h = '<div class="head"><h2>Your rewards</h2><p>Your LCKD loyalty card</p></div>';
+    if (!c) return h + '<div class="skel"></div><div class="skel"></div>';
+    if (c.error) return h + '<p class="empty">We could not load your card. Try again later.</p>';
+    if (!c.active) return h + '<p class="empty">The loyalty card is not available yet.</p>';
+    if (!c.live) h += '<p class="previewbar"><b>Preview.</b> Only you can see this tab. Members get it once you go live.</p>';
+    var ready = Object.keys(PRIZE).filter(function (k) { return c.rewards[k].owed > 0; });
+    if (ready.length) {
+      h += '<div class="ready"><div class="label">Ready for you</div>' + ready.map(function (k) {
+        var n = c.rewards[k].owed;
+        return '<p><span aria-hidden="true">' + PRIZE[k].icon + '</span><b>' + esc(n === 1 ? PRIZE[k].one : n + ' ' + PRIZE[k].many) + '</b></p>';
+      }).join('') + '<p class="legend">Show this to a coach at the studio.</p></div>';
+    }
+    h += cardBlock('Classes', c.visit, 'shake', 5, 'pt', 'stamp');
+    if (c.doubles && c.doubles.times.length) {
+      h += '<div class="mix doubles"><div class="label">Double stamps this week</div><div class="times">' + c.doubles.times.map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') +
+        '</div><p class="legend">' + (c.doublesFrom ? 'Book one of these classes, Sunday to Thursday, and it counts as 2.' : 'These start counting double once the card goes live.') + '</p></div>';
+    }
+    h += cardBlock('Membership months', c.member, 'class', 6, 'month', 'month');
+    h += '<div class="mix"><div class="label">How it works</div><ul class="how">' +
+      '<li>Every class you attend is 1 stamp. 5 stamps: a protein shake. 10 stamps: a PT session.</li>' +
+      '<li>Every paid membership month is 1 stamp. A 3-month membership is 3. At 6: 10 free classes for your friends. At 10: a free month.</li>' +
+      '<li>The classes you have already attended and the memberships you have already bought count too.</li>' +
+      '<li>Both cards start again after 10.</li></ul></div>';
+    if (c.given && c.given.length) {
+      h += '<div class="mix"><div class="label">Already enjoyed</div>' + c.given.map(function (g) {
+        return '<div class="wk-line"><span>' + esc(dayLabel(g.day)) + '</span><span>' + esc(PRIZE[g.reward] ? PRIZE[g.reward].one : g.reward) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    return h;
+  }
+
   /* ---------- Body ---------- */
   var EVAL_TEXT = { under: 'below normal', normal: 'normal', slightly_over: 'slightly above normal', over: 'above normal' };
 
@@ -933,7 +1006,7 @@
 
   function signOut() {
     flush();
-    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; S.lift = ''; S.tab = 'train'; closeSheet(); renderSignIn(); });
+    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; S.week = null; S.card = null; S.lift = ''; S.tab = 'train'; closeSheet(); renderSignIn(); });
   }
 
   /* ---------- events ---------- */

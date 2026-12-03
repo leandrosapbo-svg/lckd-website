@@ -7,6 +7,7 @@
 //   GET/POST /api/admin/coaches   the coach list (owner only)
 //   GET/POST /api/admin/comments  coach notes about a student
 //   GET/POST /api/admin/talks     "talked to" ticks on the Talk to these card
+//   GET/POST /api/admin/loyalty   the loyalty card: rewards waiting, "we saved your spot", switching it on (routes/loyalty.js)
 //   POST /api/admin/logout
 //   GET  /api/admin/bookings   ?date=YYYY-MM-DD  (needs the login cookie)
 //   GET  /api/admin/student    ?pid=...          one student's history (needs the login cookie)
@@ -28,6 +29,7 @@ import { onRequestMe as me, onRequestGet as coachesGet, onRequestPost as coaches
 import { onRequestGet as commentsGet, onRequestPost as commentsPost } from './routes/comments.js';
 import { onRequestGet as talksGet, onRequestPost as talksPost } from './routes/talks.js';
 import { onRequestGet as tv } from './routes/tv.js';
+import { onRequestGet as loyaltyGet, onRequestPost as loyaltyPost } from './routes/loyalty.js';
 import { wrongAddressRedirect } from './lib/origin.js';
 import { youRoute } from './routes/you.js';
 import { trackRoute } from './routes/track.js';
@@ -60,6 +62,7 @@ export default {
       if (pathname === '/api/admin/comments') return request.method === 'GET' ? await commentsGet(c) : request.method === 'POST' ? await commentsPost(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/talks') return request.method === 'GET' ? await talksGet(c) : request.method === 'POST' ? await talksPost(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/tv') return request.method === 'GET' ? await tv(c) : json({ error: 'Method not allowed.' }, 405);
+      if (pathname === '/api/admin/loyalty') return request.method === 'GET' ? await loyaltyGet(c) : request.method === 'POST' ? await loyaltyPost(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/coaches') return request.method === 'GET' ? await coachesGet(c) : request.method === 'POST' ? await coachesPost(c) : json({ error: 'Method not allowed.' }, 405);
       return json({ error: 'Not found.' }, 404);
     } catch (e) {

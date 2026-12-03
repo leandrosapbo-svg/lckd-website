@@ -195,6 +195,51 @@ const SCHEMA = [
     deleted_by TEXT
   )`,
   'CREATE INDEX IF NOT EXISTS track_scans_by_pid ON track_scans (pid, scan_date)',
+
+  // ---- The loyalty card (lib/loyalty.js) ----
+  // Who sees it: no row = only the owner. first_at = when it first went live (the double stamps start there),
+  // hidden_at is filled while the owner has hidden it again.
+  `CREATE TABLE IF NOT EXISTS loy_live (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    first_at TEXT NOT NULL,
+    hidden_at TEXT,
+    by_email TEXT NOT NULL DEFAULT '',
+    by_name TEXT NOT NULL DEFAULT ''
+  )`,
+  // Classes a member attended.
+  `CREATE TABLE IF NOT EXISTS loy_visits (
+    pid TEXT NOT NULL,
+    day TEXT NOT NULL,
+    time TEXT NOT NULL,
+    PRIMARY KEY (pid, day, time)
+  )`,
+  // Paid membership purchases, as the G8TS membership export has them (replaced as a whole by the sync).
+  `CREATE TABLE IF NOT EXISTS loy_months (
+    mid TEXT PRIMARY KEY,
+    pid TEXT NOT NULL,
+    bought TEXT NOT NULL,
+    months INTEGER NOT NULL,
+    plan TEXT NOT NULL DEFAULT ''
+  )`,
+  'CREATE INDEX IF NOT EXISTS loy_months_by_pid ON loy_months (pid)',
+  // The class times that count double in each studio week (week = its Sunday; time '' only marks the week as worked out).
+  `CREATE TABLE IF NOT EXISTS loy_doubles (
+    week TEXT NOT NULL,
+    time TEXT NOT NULL,
+    PRIMARY KEY (week, time)
+  )`,
+  // Rewards handed out (shake, pt, class, month) and "we saved your spot" notes sent (note). Undo only fills undone_at.
+  `CREATE TABLE IF NOT EXISTS loy_given (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pid TEXT NOT NULL,
+    reward TEXT NOT NULL,
+    by_email TEXT NOT NULL,
+    by_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    undone_at TEXT,
+    undone_by TEXT
+  )`,
+  'CREATE INDEX IF NOT EXISTS loy_given_by_pid ON loy_given (pid, reward)',
 ];
 
 export function hasDb(env) {

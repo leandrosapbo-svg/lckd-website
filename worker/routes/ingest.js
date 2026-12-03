@@ -5,13 +5,19 @@
 // body: { days?: [ { date: 'YYYY-MM-DD', classes: [ ... ] } ],          the day snapshots (see _lib/data.js)
 //         histories?: [ { pin, plan: [...], bookings: [...] } ],         what each student's G8TS profile says
 //         directory?: { shard, people: [ { pin, name, phone, gender?, email? } ] } }   (email is only kept as a keyed hash)      one shard of the student search list
+//         visits?: [ { pin, done: [ 'YYYY-MM-DD HH:MM' ], gone: [ ... ] } ],           classes attended / not (loyalty card)
+//         memberships?: [ { pin, id, bought: 'YYYY-MM-DD', plan } ]                    every PAID membership purchase (loyalty card)
 //
 // Student PINs are turned into private ids (pid) here and thrown away; the PIN is never stored.
+// The answer's "loyalty" is false when something for the loyalty card could not be saved (the add-on then sends it again).
 
 import { json } from '../lib/auth.js';
 import { makePid, makeEmailHash } from '../lib/pid.js';
 import { SHARDS, forgetDirectory } from '../lib/directory.js';
 import { ingestTokenOk } from '../lib/token.js';
+import { hasDb } from '../lib/coaches.js';
+import { saveVisits, saveMemberships, ensureDoubles } from '../lib/loyalty.js';
+import { dohaToday } from '../lib/data.js';
 
 const ALLOWED_ORIGINS = ['https://lckd.g8ts.app']; // the admin site the old in-page collector ran on
 const KINDS = ['Mixed', 'Ladies only'];
@@ -90,6 +96,16 @@ function cleanHistory(h) {
   return { pin, plan, bookings };
 }
 
+// ['2026-11-30 17:30', ...] -> [{ day, time }]
+function cleanSlots(list) {
+  const out = [];
+  for (const s of (Array.isArray(list) ? list : []).slice(0, 1500)) {
+    const m = String(s).match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/);
+    if (m) out.push({ day: m[1], time: m[2] });
+  }
+  return out;
+}
+
 // One shard of the search list. Only the name, phone and gender are kept, next to the private id.
 function cleanDirectory(d) {
   if (!d || typeof d !== 'object' || !Number.isInteger(d.shard) || d.shard < 0 || d.shard >= SHARDS) return null;
@@ -126,8 +142,10 @@ export async function onRequest({ request, env }) {
   }
   const days = body && body.days, histories = body && body.histories;
   const directory = body && body.directory ? cleanDirectory(body.directory) : null;
-  if (!body || (!Array.isArray(days) && !Array.isArray(histories) && !directory)) return json({ error: 'Bad request.' }, 400, cors);
+  const visits = body && body.visits, memberships = body && body.memberships;
+  if (!body || (!Array.isArray(days) && !Array.isArray(histories) && !directory && !Array.isArray(visits) && !Array.isArray(memberships))) return json({ error: 'Bad request.' }, 400, cors);
   if ((days && (days.length < 1 || days.length > 14)) || (histories && histories.length > 100)) return json({ error: 'Bad request.' }, 400, cors);
+  if ((visits && (!Array.isArray(visits) || visits.length > 200)) || (memberships && (!Array.isArray(memberships) || memberships.length > 8000))) return json({ error: 'Bad request.' }, 400, cors);
 
   const now = new Date().toISOString();
   const pidCache = new Map();
@@ -136,6 +154,7 @@ export async function onRequest({ request, env }) {
   // Cloudflare's free KV plan allows 1,000 writes a day (and 100,000 reads), so nothing is written when it is
   // identical to what is already stored. Reading is cheap; writing is the scarce thing.
   const saved = [], same = [];
+  const attended = new Map(); // pid -> { pid, done, gone } seen in the day snapshots, for the loyalty card
   for (const day of days || []) {
     if (!day || !isDate(day.date) || !Array.isArray(day.classes) || day.classes.length > 20) return json({ error: 'Bad day.' }, 400, cors);
     const classes = day.classes.map(cleanClass);
@@ -145,6 +164,10 @@ export async function onRequest({ request, env }) {
       for (const s of c.students) {
         if (s.pin) s.pid = await pidOf(s.pin);
         delete s.pin; // the PIN is never stored
+        if (s.pid && (s.status === 'completed' || s.status === 'noshow')) {
+          const m = attended.get(s.pid) || attended.set(s.pid, { pid: s.pid, done: [], gone: [] }).get(s.pid);
+          (s.status === 'completed' ? m.done : m.gone).push({ day: day.date, time: c.time });
+        }
       }
     }
     classes.sort((a, b) => a.time.localeCompare(b.time) || a.kind.localeCompare(b.kind));
@@ -188,5 +211,30 @@ export async function onRequest({ request, env }) {
     }
   }
 
-  return json({ ok: true, saved, same, histories: savedHistories, historiesSame: sameHistories, people: savedPeople, updated: now }, 200, cors);
+  // The loyalty card (D1). Never fails the sync: a problem is only reported back, so the add-on sends it again.
+  let loyalty = true, unknownPlans;
+  const today = dohaToday();
+  if (days || visits || memberships) {
+    try {
+      if (!hasDb(env)) throw new Error('no database');
+      const list = [...attended.values()];
+      for (const v of visits || []) {
+        const pin = cleanPin(v && v.pin);
+        if (pin) list.push({ pid: await pidOf(pin), done: cleanSlots(v.done), gone: cleanSlots(v.gone) });
+      }
+      await saveVisits(env, list, today);
+      if (memberships) {
+        const rows = [];
+        for (const m of memberships) {
+          const pin = cleanPin(m && m.pin);
+          if (pin && isDate(m.bought)) rows.push({ pid: await pidOf(pin), mid: str(m.id, 20), bought: m.bought, plan: str(m.plan, 60) });
+        }
+        const r = await saveMemberships(env, rows);
+        if (r.unknown.length) unknownPlans = r.unknown.slice(0, 10); // paid plans whose length we cannot tell from the name
+      }
+      if (days) await ensureDoubles(env, today); // the first sync of a week works out the double-stamp classes
+    } catch (e) { loyalty = false; }
+  }
+
+  return json({ ok: true, saved, same, histories: savedHistories, historiesSame: sameHistories, people: savedPeople, loyalty, unknownPlans, updated: now }, 200, cors);
 }

@@ -560,3 +560,26 @@ input[type=text], input[type=password] {
 .trk-form input { width: 100%; height: 42px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--black); color: var(--cream); font-size: 16px; }
 .trk-form .wide { grid-column: 1 / -1; }
 .trk-msg { grid-column: 1 / -1; color: var(--bad); font-size: 14px; }
+
+/* Loyalty card: the line under today's summary, and the member's card on the student page */
+.loyrow { display: flex; align-items: center; gap: 10px; min-height: 50px; margin-bottom: 14px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--cream); text-decoration: none; }
+.loyrow b { white-space: nowrap; }
+.loyrow span { flex: 1; min-width: 0; text-align: right; color: var(--dim); font-size: 14px; }
+.loyrow.due { border-color: rgba(245, 184, 75, 0.6); }
+.loyrow.due span { color: var(--warn); font-weight: 600; }
+.loyrow i { font-style: normal; color: var(--dim); font-size: 20px; }
+.loy:not(:empty) { margin-bottom: 14px; }
+.loy-all { color: var(--dim); font-size: 13px; text-decoration: none; padding: 6px 0; }
+.loy-side { margin-top: 12px; }
+.loy-side p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin: 0 0 6px; font-size: 14px; }
+.loy-side p span { color: var(--dim); }
+.loy-pips { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; max-width: 300px; }
+.loy-pips i { aspect-ratio: 1; border-radius: 50%; border: 2px solid #454545; }
+.loy-pips i.mark { border-color: var(--warn); }
+.loy-pips i.on { background: var(--cream); border-color: var(--cream); }
+.loy-pips i.on.mark { background: var(--warn); border-color: var(--warn); }
+.loy-prize, .loy-given { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.loy-prize > span:first-child { min-width: 0; color: var(--warn); font-weight: 700; }
+.loy-given { font-size: 13px; color: var(--dim); }
+.loy-prize .trk-btn, .loy-given .trk-btn { flex: none; }
+.trk-btn.good { background: #6ee7a0; border-color: #6ee7a0; color: var(--black); }

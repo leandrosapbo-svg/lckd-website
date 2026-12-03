@@ -1,0 +1,20 @@
+/* The loyalty page. The base look (cards, rows, buttons) comes from ../track/track.css */
+.status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.chip { font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; padding: 8px 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid #1d5a3a; color: var(--good); }
+.count { display: inline-block; min-width: 24px; padding: 0 7px; margin-left: 4px; border-radius: 99px; background: var(--warn); color: var(--black); font-size: 13px; font-weight: 800; line-height: 22px; text-align: center; vertical-align: 2px; }
+.person { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.person .name { display: block; font-weight: 700; overflow-wrap: anywhere; }
+.prize { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.prize span { min-width: 0; }
+.prize .btn { flex: none; }
+.msg { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--black); border: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.tag.sent { color: var(--good); border-color: #1d5a3a; }
+.rules { margin: 10px 0 0; padding-left: 18px; font-size: 14px; color: var(--dim); }
+.rules li { margin-top: 6px; }
+.rules b { color: var(--cream); }
+.big { width: 100%; min-height: 52px; margin-top: 16px; font-size: 16px; }
+.foot { margin-top: 12px; }
+.off { margin-top: 14px; }
