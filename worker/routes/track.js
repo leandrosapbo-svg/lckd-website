@@ -48,13 +48,16 @@ export async function trackRoute(c, pathname) {
   if (!hasDb(env)) return notReady();
   const get = request.method === 'GET', post = request.method === 'POST';
   const canWrite = s.kind === 'coach';
+  // deciding who may see a member's log (approving a sign-in, or taking it away) is only for the people the owner chose
+  const canApprove = canWrite && !!s.canApprove;
+  const notApprover = () => json({ error: 'Only the people the owner chose can approve or remove sign-ins.' }, 403);
   if (post && !sameOrigin(request)) return json({ error: 'Not allowed.' }, 403);
   if (post && !canWrite) return json({ error: 'Sign in with Google to make changes under your name.' }, 403);
 
   if (pathname === '/api/admin/track/overview') {
     if (!get) return bad();
     const cycles = (await listCycles(env)).map(cycleOut);
-    return json({ cycles, pending: await pendingCount(env), canWrite });
+    return json({ cycles, pending: canApprove ? await pendingCount(env) : 0, canWrite, canApprove });
   }
 
   if (pathname === '/api/admin/track/cycle') {
@@ -96,6 +99,7 @@ export async function trackRoute(c, pathname) {
   }
 
   if (pathname === '/api/admin/track/requests') {
+    if (!canApprove) return notApprover();
     if (get) return json({ requests: await listRequests(env), canWrite });
     if (!post) return bad();
     const b = await readBody(request);
@@ -111,13 +115,14 @@ export async function trackRoute(c, pathname) {
     if (get) {
       const pid = pidOf(new URL(request.url).searchParams.get('pid'));
       if (!pid) return json({ error: 'Bad student.' }, 400);
-      return json(await memberCard(env, pid, canWrite));
+      return json(await memberCard(env, pid, canWrite, canApprove));
     }
     if (!post) return bad();
     const b = await readBody(request);
     const pid = pidOf(b && b.pid);
     if (!pid) return json({ error: 'Bad student.' }, 400);
     if (b.action === 'unlink') {
+      if (!canApprove) return notApprover();
       await unlinkMember(env, pid, s.email);
     } else if (b.action === 'scan_add') {
       const r = await addScan(env, { pid, source: 'coach', date: b.date, weight: b.weight, fatPct: b.fatPct, fatMass: b.fatMass, muscle: b.muscle, bmi: b.bmi, visceral: b.visceral, score: b.score, heightCm: b.heightCm, evalPbf: b.evalPbf, evalBmi: b.evalBmi, note: b.note, byEmail: s.email, byName: s.name });
@@ -128,7 +133,7 @@ export async function trackRoute(c, pathname) {
     } else {
       return json({ error: 'Bad request.' }, 400);
     }
-    return json(await memberCard(env, pid, canWrite));
+    return json(await memberCard(env, pid, canWrite, canApprove));
   }
 
   return json({ error: 'Not found.' }, 404);
@@ -136,7 +141,7 @@ export async function trackRoute(c, pathname) {
 
 // What the student sheet shows: do they have a Track sign-in, the goal they chose, their main lifts, how much of the
 // plan they logged, their body scans. (This week's classes come with the student's history: routes/student.js.)
-async function memberCard(env, pid, canWrite) {
+async function memberCard(env, pid, canWrite, canApprove) {
   const accounts = await accountsOf(env, pid);
   const cyc = await currentCycle(env);
   let progress = null;
@@ -150,7 +155,7 @@ async function memberCard(env, pid, canWrite) {
   const mem = await getMember(env, pid);
   const chosen = mem && mem.goal ? goals.find((g) => g.key === mem.goal) : null;
   const goal = chosen ? { label: chosen.label, S: chosen.S, C: chosen.C, H: chosen.H } : null;
-  return { accounts, goal, lifts: summariseLifts(await liftLogs(env, pid)), progress, scans: await scansFor(env, pid, true), canWrite, today: dohaToday() };
+  return { accounts, goal, lifts: summariseLifts(await liftLogs(env, pid)), progress, scans: await scansFor(env, pid, true), canWrite, canApprove, today: dohaToday() };
 }
 
 export { isDate };

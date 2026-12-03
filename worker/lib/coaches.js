@@ -85,6 +85,12 @@ const SCHEMA = [
   )`,
   'CREATE INDEX IF NOT EXISTS you_requests_by_status ON you_requests (status, created_at)',
   'CREATE INDEX IF NOT EXISTS you_requests_by_hash ON you_requests (email_hash, id)',
+  // Who, besides the owner, may approve members' Track sign-ins. The owner ticks them under "Manage coaches".
+  `CREATE TABLE IF NOT EXISTS track_approvers (
+    email TEXT PRIMARY KEY,
+    added_by TEXT NOT NULL DEFAULT '',
+    added_at TEXT NOT NULL
+  )`,
   // The one-time sign-in code emailed to a member (only a keyed hash of the code is kept).
   `CREATE TABLE IF NOT EXISTS you_codes (
     email_hash TEXT PRIMARY KEY,
@@ -236,10 +242,14 @@ const rowToCoach = (r) => ({
   name: r.name || '',
   role: r.role === 'owner' ? 'owner' : 'coach',
   active: !!r.active,
+  // may approve members' Track sign-ins: the owner always, anyone else only when the owner ticked them
+  canApprove: r.role === 'owner' || !!r.approver,
   addedBy: r.added_by || '',
   addedAt: r.added_at || '',
   lastLogin: r.last_login || '',
 });
+
+const COACH_COLUMNS = 'email, name, role, active, added_by, added_at, last_login, EXISTS (SELECT 1 FROM track_approvers a WHERE a.email = coaches.email) AS approver';
 
 // One coach, or null. Kept for 30 seconds so a page that asks every minute does not hit the database every time.
 export async function getCoach(env, email, fresh) {
@@ -248,7 +258,7 @@ export async function getCoach(env, email, fresh) {
   const hit = cache.get(key);
   if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.coach;
   await ensureSchema(env);
-  const row = await env.DB.prepare('SELECT email, name, role, active, added_by, added_at, last_login FROM coaches WHERE email = ?').bind(key).first();
+  const row = await env.DB.prepare(`SELECT ${COACH_COLUMNS} FROM coaches WHERE email = ?`).bind(key).first();
   const coach = row ? rowToCoach(row) : null;
   cache.set(key, { at: Date.now(), coach });
   return coach;
@@ -257,7 +267,7 @@ export async function getCoach(env, email, fresh) {
 export async function listCoaches(env) {
   await ensureSchema(env);
   const { results } = await env.DB.prepare(
-    "SELECT email, name, role, active, added_by, added_at, last_login FROM coaches WHERE active = 1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, lower(CASE WHEN name = '' THEN email ELSE name END)"
+    `SELECT ${COACH_COLUMNS} FROM coaches WHERE active = 1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, lower(CASE WHEN name = '' THEN email ELSE name END)`
   ).all();
   return (results || []).map(rowToCoach);
 }
@@ -283,8 +293,27 @@ export async function removeCoach(env, email) {
   await ensureSchema(env);
   const key = normEmail(email);
   const r = await env.DB.prepare("UPDATE coaches SET active = 0 WHERE email = ? AND role <> 'owner'").bind(key).run();
+  const done = !!(r && r.meta && r.meta.changes);
+  // someone brought back later starts without the right to approve
+  if (done) await env.DB.prepare('DELETE FROM track_approvers WHERE email = ?').bind(key).run();
   cache.delete(key);
-  return !!(r && r.meta && r.meta.changes);
+  return done;
+}
+
+// Give or take the right to approve members' Track sign-ins. Only for someone on the list; the owner always has it.
+export async function setApprover(env, email, on, by) {
+  await ensureSchema(env);
+  const key = normEmail(email);
+  const coach = await getCoach(env, key, true);
+  if (!coach || !coach.active || coach.role === 'owner') return false;
+  if (on) {
+    await env.DB.prepare('INSERT INTO track_approvers (email, added_by, added_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING')
+      .bind(key, normEmail(by), new Date().toISOString()).run();
+  } else {
+    await env.DB.prepare('DELETE FROM track_approvers WHERE email = ?').bind(key).run();
+  }
+  cache.delete(key);
+  return true;
 }
 
 // The person named in OWNER_EMAIL is always the owner (created on their first sign-in).

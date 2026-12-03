@@ -78,7 +78,9 @@ export function parsePlan(text) {
       const label = clean(parts[0], 40);
       if (!label || parts.length < 2) { err(n, 'A goal looks like: Goal: Build muscle | strength 3, hybrid 1, cardio 1'); return; }
       if (goals.length >= MAX_GOALS) { err(n, 'At most ' + MAX_GOALS + ' goals.'); return; }
-      const g = { key: slug(label) || 'g' + (goals.length + 1), label, S: 0, C: 0, H: 0 };
+      // members' choices are stored by key: a goal carrying a starter goal's name takes its key, so they stay on it
+      const starter = DEFAULT_GOALS.find((d) => slug(d.label) === slug(label));
+      const g = { key: starter ? starter.key : slug(label) || 'g' + (goals.length + 1), label, S: 0, C: 0, H: 0 };
       if (parts[2] !== undefined && parts[2].trim()) {
         const f = parts[2].trim().match(/^for\s*:\s*(fat|muscle)$/i);
         if (!f) { err(n, 'The last part of a goal can only be "for: fat" or "for: muscle".'); return; }

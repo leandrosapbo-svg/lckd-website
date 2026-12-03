@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var main = document.getElementById('main');
-  var S = { cycles: [], pending: 0, canWrite: false, requests: [], cur: null, edit: null, previewT: null };
+  var S = { cycles: [], pending: 0, canWrite: false, canApprove: false, requests: [], cur: null, edit: null, previewT: null };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function $(sel) { return document.querySelector(sel); }
@@ -32,7 +32,7 @@
     Promise.all([api('GET', '/api/admin/track/overview'), api('GET', '/api/admin/track/requests')]).then(function (rs) {
       if (rs[0].status === 401) return signInNeeded();
       if (!rs[0].ok) { main.innerHTML = '<p class="err">' + esc(rs[0].data.error || 'Could not load.') + '</p>'; return; }
-      S.cycles = rs[0].data.cycles; S.pending = rs[0].data.pending; S.canWrite = rs[0].data.canWrite;
+      S.cycles = rs[0].data.cycles; S.pending = rs[0].data.pending; S.canWrite = rs[0].data.canWrite; S.canApprove = rs[0].data.canApprove;
       S.requests = rs[1].ok ? rs[1].data.requests : [];
       render();
     }).catch(function () { main.innerHTML = '<p class="err">No connection.</p>'; });
@@ -40,7 +40,8 @@
 
   /* ---------- requests ---------- */
   function requestsHtml() {
-    var pend = S.requests.filter(function (r) { return r.status === 'pending'; });
+    if (!S.canApprove) return '<section class="card"><h2>Sign-in requests</h2><p class="muted">Only the people the owner has chosen can see and approve these. Ask the owner if you should be one of them.</p></section>';
+    var pend =S.requests.filter(function (r) { return r.status === 'pending'; });
     var done = S.requests.filter(function (r) { return r.status !== 'pending'; }).slice(0, 6);
     var h = '<section class="card"><h2>Sign-in requests' + (pend.length ? ' (' + pend.length + ')' : '') + '</h2>' +
       '<p class="muted">Members whose email does not match their G8TS account type their PIN and name. Approve only when the name they typed matches the member behind the PIN, ideally someone you know.</p>';
@@ -51,7 +52,7 @@
         (r.found
           ? '<div>PIN belongs to <b>' + esc(r.memberName) + '</b>' + (r.memberPhone ? ' &middot; ' + esc(r.memberPhone) : '') + '</div>'
           : '<div class="err">We do not know that PIN. Ask them to check it.</div>') + '</div>' +
-        (S.canWrite ? '<div style="display:flex;gap:8px"><button class="btn bad" data-rej="' + r.id + '">Reject</button>' + (r.found ? '<button class="btn good" data-app="' + r.id + '">Approve</button>' : '') + '</div>' : '') + '</div>';
+        '<div style="display:flex;gap:8px"><button class="btn bad" data-rej="' + r.id + '">Reject</button>' + (r.found ? '<button class="btn good" data-app="' + r.id + '">Approve</button>' : '') + '</div></div>';
     });
     if (done.length) {
       h += '<details style="margin-top:12px"><summary>Recently decided</summary>';
@@ -92,7 +93,7 @@
       '<label for="cPlan">The programme</label><textarea id="cPlan" spellcheck="false" placeholder="' + esc(EXAMPLE) + '">' + esc(e.plan) + '</textarea>' +
       '<details class="help" style="margin-top:8px"><summary>How to write it</summary>' +
       '<p>One line per exercise: <b>name | sets x reps | video link | note</b>. The link and note are optional. Start each workout with <b>Workout: name</b>. Members log the weight and reps of every set, every week, so the same workout repeats for the whole cycle.</p>' +
-      '<p>Optional goal lines set the weekly class mix shown on the member\'s This week tab (strength / cardio / hybrid), and each goal must add up to <b>5 classes a week</b>. Add <b>| for: fat</b> or <b>| for: muscle</b> to the goal the app should suggest when a member\'s InBody printout shows body fat above the normal range, or a BMI below it. Without goal lines the app uses starter goals.</p><pre>' + esc(EXAMPLE) + '</pre></details>' +
+      '<p>Optional goal lines set the weekly class mix shown on the member\'s This week tab (strength / cardio / hybrid), and each goal must add up to <b>5 classes a week</b>. Add <b>| for: fat</b> or <b>| for: muscle</b> to the goal the app should suggest when a member\'s InBody printout shows body fat above the normal range, or a BMI below it. Without goal lines the app uses the starter goals (Build muscle, Lose weight, General fitness, Race / HYROX prep). With goal lines, members see only yours, and keep their choice where the name stays the same.</p><pre>' + esc(EXAMPLE) + '</pre></details>' +
       '<div id="prev" class="prev"></div><p id="eMsg" class="err" role="alert" hidden></p>' +
       '<div class="row" style="border:0;padding:0;margin-top:14px">' +
       '<span class="muted">' + (e.id ? 'Saved ' + esc(ago(e.updatedAt)) + (e.updatedBy ? ' by ' + esc(String(e.updatedBy).split('@')[0]) : '') : 'Not saved yet') + '</span>' +

@@ -66,6 +66,11 @@ h1, h2, h3, p { margin: 0; }
 .who-sub { text-align: center; color: var(--dim); margin-bottom: 8px; }
 .linkbtn { background: none; border: 0; color: var(--dim); text-decoration: underline; padding: 10px; font-size: 14px; display: block; margin: 8px auto 0; }
 .fineprint { text-align: center; color: var(--dim); font-size: 12px; margin-top: 18px; }
+.pinhelp { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.pinhelp h2 { font-size: 16px; margin: 0 0 8px; text-align: center; }
+.pinhelp ol { margin: 0; padding-left: 22px; font-size: 14px; line-height: 1.6; color: var(--dim); }
+.pinhelp ol b { color: var(--cream); }
+.pinhelp img { display: block; width: 100%; max-width: 300px; height: auto; margin: 14px auto 0; border-radius: 14px; }
 .notice { background: #2a2210; border: 1px solid #5a4514; color: var(--warn); border-radius: 12px; padding: 12px 14px; font-size: 14px; margin-bottom: 14px; }
 
 /* ---------- the app ---------- */

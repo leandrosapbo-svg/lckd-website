@@ -1102,7 +1102,7 @@
           '<p class="trk-msg" id="trkMsg" hidden></p><button type="submit" class="trk-btn" style="background:var(--cream);color:var(--black)">Save scan</button><button type="button" class="trk-btn" data-trk-cancel>Cancel</button></form>';
       } else {
         h += '<div class="trk-btns"><button type="button" class="trk-btn" data-trk-add>Add body scan</button>' +
-          (d.accounts.length ? '<button type="button" class="trk-btn bad" data-trk-unlink>Remove sign-in</button>' : '') + '</div>';
+          (d.accounts.length && d.canApprove ? '<button type="button" class="trk-btn bad" data-trk-unlink>Remove sign-in</button>' : '') + '</div>';
       }
     }
     el.innerHTML = h + '</div>';
@@ -1463,10 +1463,12 @@
     $('sheetTitle').textContent = 'Coaches';
     $('sheetSub').textContent = list.length ? list.length + (list.length === 1 ? ' person can' : ' people can') + ' sign in' : 'Loading…';
     $('sheetClose').setAttribute('aria-label', 'Close');
-    var html = coachesBack() + '<div class="coaches">' + list.map(function (c) {
+    var html = coachesBack() + '<p class="note">Tick who may approve members\' LCKD Track sign-ins. The owner always can.</p><div class="coaches">' + list.map(function (c) {
       var self = c.email === me.email;
       return '<div class="coach"><span class="ctxt"><b>' + esc(c.name || c.email) + (self ? ' (you)' : '') + '</b>' +
-        '<small>' + (c.name ? esc(c.email) : 'has not signed in yet') + '</small></span>' +
+        '<small>' + (c.name ? esc(c.email) : 'has not signed in yet') + '</small>' +
+        (c.role === 'owner' ? '' : '<label class="appr"><input type="checkbox" data-approver="' + esc(c.email) + '" data-name="' + esc(c.name || c.email) + '"' + (c.canApprove ? ' checked' : '') + '> Approves Track sign-ins</label>') +
+        '</span>' +
         (c.role === 'owner' ? '<span class="plan">Owner</span>'
           : '<button type="button" class="coach-x" data-remove="' + esc(c.email) + '" data-name="' + esc(c.name || c.email) + '">Remove</button>') +
         '</div>';
@@ -1684,6 +1686,14 @@
   });
   $('special').addEventListener('click', openSpecial);
   $('account').addEventListener('click', openAccount);
+  $('sheet').addEventListener('change', function (e) {
+    var box = e.target;
+    if (!box || !box.getAttribute || !box.getAttribute('data-approver')) return;
+    var who = box.getAttribute('data-name');
+    box.disabled = true;
+    changeCoach({ action: 'approver', email: box.getAttribute('data-approver'), on: box.checked },
+      who + (box.checked ? ' can approve Track sign-ins now.' : ' can no longer approve Track sign-ins.'));
+  });
   $('sheet').addEventListener('submit', function (e) {
     if (!e.target || e.target.id !== 'coachForm') return;
     e.preventDefault();

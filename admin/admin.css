@@ -91,6 +91,8 @@ input[type=text], input[type=password] {
 .coach .ctxt { flex: 1; min-width: 0; }
 .coach .ctxt b { display: block; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coach .ctxt small { display: block; color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coach .appr { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-top: 4px; font-size: 14px; cursor: pointer; }
+.coach .appr input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--cream); }
 .coach-x { background: none; border: 1px solid var(--line); color: var(--bad); border-radius: 10px; height: 38px; padding: 0 14px; font-size: 14px; font-weight: 600; }
 .addcoach { margin-top: 22px; }
 .addcoach h3 { margin: 0 0 6px; }

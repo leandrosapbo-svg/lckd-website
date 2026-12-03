@@ -167,7 +167,14 @@
       '<label for="pin">Your G8TS PIN</label><input class="input" id="pin" name="pin" inputmode="numeric" autocomplete="off" maxlength="12" required>' +
       '<label for="pname">Your name</label><input class="input" id="pname" name="name" autocomplete="name" maxlength="80" required>' +
       '<button class="btn primary" type="submit" id="pinBtn">Send to the coaches</button></form>' +
-      '<p id="signMsg" class="msg" role="alert" hidden></p><p class="fineprint">Not sure of your PIN? Ask at the studio.</p>' + signOutLink() + '</div></div>';
+      '<p id="signMsg" class="msg" role="alert" hidden></p>' + pinHelp() + '<p class="fineprint">Still stuck? Ask at the studio.</p>' + signOutLink() + '</div></div>';
+  }
+
+  // where the PIN is shown in the booking app (the picture is a made-up member, "john.doe")
+  function pinHelp() {
+    return '<div class="pinhelp"><h2>How to find your PIN</h2>' +
+      '<ol><li>Open the LCKD app you book your classes in.</li><li>Tap <b>Profile</b>, the person icon at the bottom right.</li><li>Your PIN is under your name.</li></ol>' +
+      '<img src="/you/pin-help.png" width="560" height="446" alt="Example of the Profile screen in the LCKD app: the PIN is under the name, and Profile is the person icon at the bottom right."></div>';
   }
 
   function renderPending() {

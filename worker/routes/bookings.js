@@ -34,8 +34,8 @@ export async function onRequestGet({ request, env }) {
         if (Object.keys(talks).length) day.talks = talks;
       } catch (e) { /* no ticks this time */ }
     }
-    // How many members are waiting for a coach to approve their LCKD Track sign-in (a badge on the page). Never hides the bookings.
-    if (hasDb(env)) {
+    // How many members are waiting to have their LCKD Track sign-in approved (a badge for those who may approve). Never hides the bookings.
+    if (hasDb(env) && session.canApprove) {
       try { const n = await pendingCount(env); if (n) day.trackPending = n; } catch (e) { /* no badge this time */ }
     }
     return json(day);

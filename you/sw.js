@@ -1,6 +1,6 @@
 // LCKD Track service worker: keeps the app's own files so it opens at once, even with a weak signal in the studio.
 // It never touches /api/ (logins and logs always go to the network). Change VERSION to make phones fetch fresh files.
-var VERSION = 'you-v4';
+var VERSION = 'you-v5';
 var FILES = ['/you/', '/you/you.css', '/you/you.js', '/you/manifest.webmanifest', '/you/icon-192.png', '/you/icon-512.png'];
 
 self.addEventListener('install', function (e) {

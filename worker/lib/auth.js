@@ -113,7 +113,7 @@ function cookieString(request, value, maxAge) {
   return `${COOKIE}=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
 }
 
-// -> { kind: 'coach', email, name, role: 'owner'|'coach' }   a coach signed in with Google (still on the list)
+// -> { kind: 'coach', email, name, role: 'owner'|'coach', canApprove }   a coach signed in with Google (still on the list)
 //    { kind: 'shared' }                                         the shared password
 //    null                                                       not signed in
 export async function readSession(request, env) {
@@ -131,7 +131,7 @@ export async function readSession(request, env) {
       // a Google sign-in: only valid while the coach is still on the list (taking someone off locks them out within seconds)
       const coach = await getCoach(env, data.e);
       if (!coach || !coach.active) return null;
-      return { kind: 'coach', email: coach.email, name: coach.name || data.n || coach.email, role: coach.role };
+      return { kind: 'coach', email: coach.email, name: coach.name || data.n || coach.email, role: coach.role, canApprove: !!coach.canApprove };
     }
     if (!passwordLoginOn(env) || !isConfigured(env)) return null;
     if (String(data.u).toLowerCase() !== String(env.ADMIN_USER).toLowerCase()) return null;
