@@ -367,6 +367,51 @@
 
   function setsText(sets) { return sets.map(setText).join(', '); }
 
+  /* ---------- set boxes: type the number, or step it with − and + ---------- */
+  var KG_STEP = 5, MAX_BOX = [600, 500]; // [kilos, reps]
+  var SET_HEAD = '<div class="sethead" aria-hidden="true"><span>#</span><span>Weight (kg)</span><span>Reps</span></div>';
+
+  // f: 0 = kilos, 1 = reps; attr is the data attribute the box is saved by (data-l main lift, data-k plan)
+  function stepBox(attr, key, f, value, last, label, readonly) {
+    var what = label + (f ? ' reps' : ' kilos');
+    var btn = function (dir) {
+      return '<button type="button" class="sb" data-step="' + dir + '" aria-label="' + esc((dir > 0 ? 'More: ' : 'Less: ') + what) + '"' + (readonly ? ' disabled' : '') + '>' + (dir > 0 ? '+' : '&minus;') + '</button>';
+    };
+    return '<div class="stp">' + btn(-1) +
+      '<input type="text" inputmode="' + (f ? 'numeric' : 'decimal') + '" autocomplete="off" aria-label="' + esc(what) + '" ' + attr + '="' + esc(key) + '" data-f="' + f + '" value="' + esc(value === null ? '' : fmt(value, 2)) + '" placeholder="' + esc(last === null ? '' : fmt(last, 2)) + '"' + (readonly ? ' readonly' : '') + '>' +
+      btn(1) + '</div>';
+  }
+
+  function setRow(attr, key, n, v, last, label, readonly) {
+    return '<div class="set"><span class="n">' + n + '</span>' + stepBox(attr, key, 0, v[0], last[0], label, readonly) + stepBox(attr, key, 1, v[1], last[1], label, readonly) + '</div>';
+  }
+
+  // Weight moves between multiples of 5 (82.5 goes up to 85 or down to 80), reps one by one. The first tap on an empty box
+  // brings in a starting number: last time's (the grey one), else the set above.
+  function onStep(btn) {
+    var input = btn.parentNode.querySelector('input');
+    if (!input || input.readOnly) return;
+    var f = +input.getAttribute('data-f'), dir = +btn.getAttribute('data-step');
+    var cur = num(input.value), next;
+    if (cur === null) {
+      var start = num(input.placeholder);
+      if (start === null) {
+        var row = btn.closest('.set'), above = row && row.previousElementSibling;
+        var box = above && above.querySelector('input[data-f="' + f + '"]');
+        if (box) start = num(box.value);
+      }
+      if (start !== null) next = start;
+      else if (dir > 0) next = f ? 1 : KG_STEP;
+      else return;
+    } else if (f) {
+      next = Math.round(cur) + dir;
+    } else {
+      next = KG_STEP * (dir > 0 ? Math.floor(cur / KG_STEP) + 1 : Math.ceil(cur / KG_STEP) - 1);
+    }
+    input.value = fmt(Math.min(MAX_BOX[f], Math.max(0, next)), 2);
+    input.dispatchEvent(new Event('input', { bubbles: true })); // saved the same way as a typed number
+  }
+
   function liftsHtml() {
     var h = '<div class="head"><h2>Main lifts</h2><p>Tap a lift and type what you lifted.</p></div>';
     liftGroups().forEach(function (g) {
@@ -397,17 +442,13 @@
       '<div class="head"><h2>' + esc(l.name) + '</h2><p>' + esc(LOAD_HINT[l.load] || '') + '</p></div>' +
       '<div id="bestBox">' + bestHtml(ses) + '</div>' +
       '<div><label class="label" for="liftDay">Day</label><input class="input" id="liftDay" type="date" value="' + esc(day) + '" max="' + esc(S.home.today) + '" min="' + esc(addDays(S.home.today, -365)) + '"></div>' +
-      '<div class="ex"><div class="last" style="margin-top:0">' + (prev ? 'Last time, ' + esc(shortDay(prev.day)) + ': <b>' + esc(setsText(prev.sets)) + '</b>' : 'No earlier session. Type your sets below.') + '</div><div class="sets">';
+      '<div class="ex"><div class="last" style="margin-top:0">' + (prev ? 'Last time, ' + esc(shortDay(prev.day)) + ': <b>' + esc(setsText(prev.sets)) + '</b>' : 'No earlier session. Enter your sets below.') + '</div><div class="sets">' + SET_HEAD;
     for (var s = 1; s <= rows; s++) {
       var k = 'L|' + l.key + '|' + day + '|' + s;
-      var v = S.lifts[k.slice(2)] || [null, null];
-      var pv = (prev && prev.bySet[s]) || [null, null];
-      h += '<div class="set"><span class="n">Set ' + s + '</span>' +
-        '<div class="cell"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Set ' + s + ' kilos" data-l="' + esc(k) + '" data-f="0" value="' + esc(v[0] === null ? '' : fmt(v[0], 2)) + '" placeholder="' + esc(pv[0] === null ? '' : fmt(pv[0], 2)) + '"><span class="u">kg</span></div>' +
-        '<div class="cell"><input type="text" inputmode="numeric" autocomplete="off" aria-label="Set ' + s + ' reps" data-l="' + esc(k) + '" data-f="1" value="' + esc(v[1] === null ? '' : String(v[1])) + '" placeholder="' + esc(pv[1] === null ? '' : String(pv[1])) + '"><span class="u">reps</span></div></div>';
+      h += setRow('data-l', k, s, S.lifts[k.slice(2)] || [null, null], (prev && prev.bySet[s]) || [null, null], 'Set ' + s, false);
     }
     h += '</div>' + (rows < 10 ? '<button class="btn quiet" data-act="addSet" data-rows="' + rows + '">Add a set</button>' : '') +
-      '<p class="legend">Saved as you type. Clear both boxes to remove a set.</p></div>' +
+      '<p class="legend">Type a number, or use &minus; and + (5 kg, 1 rep). Saved automatically. Clear both boxes to remove a set.</p></div>' +
       '<div id="liftHist">' + (ses.length ? liftCard(l, ses, 'Your history') : '') + '</div>';
     return h;
   }
@@ -546,14 +587,10 @@
       (ex.note ? '<div class="note">' + esc(ex.note) + '</div>' : '') + '</div>' +
       (ex.video ? '<a class="vid" href="' + esc(ex.video) + '" target="_blank" rel="noopener noreferrer">' + ICON.play + 'Video</a>' : '') + '</div>';
     if (prev) h += '<div class="last">Week ' + prev.week + ': <b>' + prev.sets.map(setText).filter(function (t) { return t !== '-'; }).join(', ') + '</b></div>';
-    h += '<div class="sets">';
+    h += '<div class="sets">' + SET_HEAD;
     for (var s = 1; s <= ex.sets; s++) {
       var k = S.wk + '|' + w.key + '|' + ex.key + '|' + s;
-      var v = S.logs[k] || [null, null];
-      var pv = prev ? prev.sets[s - 1] : [null, null];
-      h += '<div class="set"><span class="n">Set ' + s + '</span>' +
-        '<div class="cell"><input type="text" inputmode="decimal" autocomplete="off" aria-label="' + esc(ex.name) + ' set ' + s + ' kilos" data-k="' + k + '" data-f="0" value="' + esc(v[0] === null ? '' : fmt(v[0], 1)) + '" placeholder="' + esc(pv[0] === null ? '' : fmt(pv[0], 1)) + '"' + (readonly ? ' readonly' : '') + '><span class="u">kg</span></div>' +
-        '<div class="cell"><input type="text" inputmode="numeric" autocomplete="off" aria-label="' + esc(ex.name) + ' set ' + s + ' reps" data-k="' + k + '" data-f="1" value="' + esc(v[1] === null ? '' : String(v[1])) + '" placeholder="' + esc(pv[1] === null ? '' : String(pv[1])) + '"' + (readonly ? ' readonly' : '') + '><span class="u">reps</span></div></div>';
+      h += setRow('data-k', k, s, S.logs[k] || [null, null], prev ? prev.sets[s - 1] : [null, null], ex.name + ' set ' + s, readonly);
     }
     return h + '</div></div>';
   }
@@ -821,8 +858,9 @@
 
   /* ---------- events ---------- */
   app.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-act],[data-tab],[data-view],[data-lift],[data-week],[data-wo],[data-goal],[data-del]');
+    var t = e.target.closest('[data-step],[data-act],[data-tab],[data-view],[data-lift],[data-week],[data-wo],[data-goal],[data-del]');
     if (!t) return;
+    if (t.hasAttribute('data-step')) { onStep(t); return; }
     if (t.hasAttribute('data-tab')) { S.tab = t.getAttribute('data-tab'); S.draft = null; S.lift = ''; renderTab(); return; }
     if (t.hasAttribute('data-view')) { S.view = t.getAttribute('data-view'); renderTab(); return; }
     if (t.hasAttribute('data-lift')) { openLift(t.getAttribute('data-lift')); return; }
@@ -841,10 +879,7 @@
     else if (act === 'signout') signOut();
     else if (act === 'account') accountSheet();
     else if (act === 'backLifts') { if (history.state && history.state.lift) history.back(); else closeLift(); }
-    else if (act === 'addSet') {
-      S.rows = +t.getAttribute('data-rows') + 1; renderTab(true);
-      var inp = $('input[data-l$="|' + S.rows + '"][data-f="0"]'); if (inp) inp.focus();
-    }
+    else if (act === 'addSet') { S.rows = +t.getAttribute('data-rows') + 1; renderTab(true); }
     else if (act === 'typeScan') { S.draft = { fromPhoto: false, fields: { date: S.home.today }, warnings: [] }; renderTab(); }
     else if (act === 'cancelScan') { S.draft = null; renderTab(); }
     else if (act === 'confirm') {
