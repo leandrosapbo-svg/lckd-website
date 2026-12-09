@@ -1,7 +1,7 @@
 // The coaches' side of the loyalty card (see lib/loyalty.js).
-//   GET  /api/admin/loyalty           live or preview, this week's double-stamp times, rewards waiting, who to send a note to
+//   GET  /api/admin/loyalty           live or preview, rewards waiting, who to send a note to
 //   GET  /api/admin/loyalty?pid=...   one student's card
-//   POST /api/admin/loyalty           { action: 'give', pid, reward: 'shake'|'pt'|'class'|'month' }   a reward was handed out
+//   POST /api/admin/loyalty           { action: 'give', pid, reward: 'm3'|'m6'|'m10'|'p10a'|'p10b'|'p20a'|'p20b' }   a reward was handed out
 //                                     { action: 'note', pid }          the "we saved your spot" message was sent
 //                                     { action: 'undo', id }           takes one of those back (who recorded it, or the owner)
 //                                     { action: 'golive' }             owner only: show it to coaches (never to members: LCKD Track shows nothing, see routes/you.js)
@@ -16,7 +16,7 @@ import { dohaToday, addDays } from '../lib/data.js';
 import { loadDirectory, directoryEntry } from '../lib/directory.js';
 import { phoneLabel, whatsappNumber } from '../lib/search.js';
 import {
-  getLive, goLive, hideCard, totals, ensureDoubles, memberCard, owedList, awayList, recentGiven, suggestClass, give, undoGiven, REWARDS,
+  getLive, goLive, hideCard, totals, memberCard, owedList, awayList, recentGiven, suggestClass, give, undoGiven, REWARDS, LABELS,
 } from '../lib/loyalty.js';
 
 const notReady = () => json({ error: 'The loyalty database is not connected.' }, 503);
@@ -58,8 +58,7 @@ async function overview(env, s) {
   if (!canSee(st, s)) return { active: false, isOwner, canWrite: false, today, owed: [], away: [], recent: [] };
   const base = { active: true, live: st.live, liveDay: st.day, liveTime: st.time, liveBy: st.by, isOwner, canWrite: s.kind === 'coach', today };
 
-  const doubles = await ensureDoubles(env, today);
-  const owed = await owedList(env, today, st);
+  const owed = await owedList(env, today);
   const away = await awayList(env, today);
   const recent = await recentGiven(env);
   const counted = await totals(env);
@@ -83,7 +82,7 @@ async function overview(env, s) {
     }).filter((p) => !isPlaceholder(p.name) && p.name !== 'Unknown student');
   }
   const recentOut = recent.map((r) => ({ ...who(s, r), pid: r.pid, name: person(r.pid).name, reward: r.reward }));
-  return { ...base, doubles, counted, owed: owedOut, away: awayOut, recent: recentOut };
+  return { ...base, labels: LABELS, counted, owed: owedOut, away: awayOut, recent: recentOut };
 }
 
 export async function onRequestGet({ request, env }) {

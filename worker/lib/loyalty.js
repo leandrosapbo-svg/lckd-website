@@ -1,42 +1,73 @@
 // The LCKD loyalty card.
 //
-//   Every class attended and every paid membership counts, also those from before the card existed (the sync add-on reads
-//   the past classes too).
+//   It rewards PURCHASES, and only plans paid in FULL: the price on lckd.qa/prices, with no discount at all. A plan sold
+//   cheaper (Friends, family, Qatar Airways, Cabin Crew, a promo code ...) or not paid for (ambassadors, free packs) does
+//   not count. The one exception is the FOUNDING plans (the launch offer, sold at their own lower prices): the owner decided
+//   on 2026-12-09 that they count as paid in full at whatever they were paid. Purchases from before the card existed count
+//   too (the sync add-on sends the whole export).
+//   There are three separate cards, never added together:
+//
+//     Paid months      every paid month is a stamp (a 3-month plan = 3).  3 = 1 week free, 6 = 2 weeks free, 10 = 3 weeks free.
+//                      Then a new card starts.
+//     10-class packs   every pack is a stamp.  3 = 5 free classes, 6 = 10 free classes.  Then a new card starts.
+//     20-class packs   every pack is a stamp.  3 = 8 free classes, 6 = 12 free classes.  Then a new card starts.
+//
+//   Nothing earned is lost when a card starts again.
+//   We saved your spot  someone with 3 or more classes who has not come for 10 days and has nothing booked is listed for a
+//                    coach, who sends the note on WhatsApp.
+//
 //   Who sees it: until the owner presses "Go live" (admin > Loyalty) ONLY THE OWNER does (the staff pages, Google sign-in);
 //   after that every signed-in coach does. Members never see it: LCKD Track shows nothing while TRACK_SHOWS_LOYALTY in
 //   routes/you.js is false. The owner can hide it again; nothing earned or handed out is lost.
 //
-//   Visit card      one stamp per class attended (two in a double-stamp class).  5 = free protein shake, 10 = free PT session.
-//   Membership card  one stamp per PAID membership month (a 3-month plan = 3).    6 = 10 free classes to give to friends,
-//                                                                               10 = one month free.
-//   Both cards start again after 10, and nothing already earned is lost.
-//   Double stamps    in each studio week (Sunday to Saturday) the 3 class times that had the fewest bookings the week
-//                    before count twice, Sunday to Thursday (Friday and Saturday have their own timetable). They start the
-//                    moment the card first goes live: classes before that count once.
-//   We saved your spot  someone with 3 or more classes who has not come for 10 days and has nothing booked is listed for a
-//                    coach, who sends the note on WhatsApp.
-//
 // The sync add-on tells us who attended what (from the day snapshots and the student profiles) and who bought which
-// membership (the G8TS membership export). Stored in D1: loy_visits, loy_months, loy_doubles, loy_given (tables in
-// lib/coaches.js). A reward that is taken back only gets undone_at: rows are never removed from loy_given.
+// membership and class pack, and for how much (the G8TS UserMembershipPack and UserClassPack exports). Stored in D1:
+// loy_visits, loy_buys, loy_given (tables in lib/coaches.js). A reward that is taken back only gets undone_at: rows are
+// never removed from loy_given. (The older tables loy_months and loy_doubles are no longer used and are left alone.)
 
 import { ensureSchema, normEmail } from './coaches.js';
 import { addDays, dohaToday } from './data.js';
 import { validPid } from './comments.js';
 
-export const CARD = 10;
-export const SHAKE_AT = 5, PT_AT = 10;           // visit card
-export const CLASSES_AT = 6, MONTH_AT = 10;      // membership card
-export const GIFT_CLASSES = 10;                  // free classes for friends, handed out one at a time
-export const DOUBLE_TIMES = 3;
+// What each plan costs when nobody gets a discount: the prices on lckd.qa/prices. A purchase counts only when it was paid at
+// exactly this price (FOUNDING plans are the exception, see whyNot). If the price list changes, change it here too
+// (purchases made at an older price stop counting).
+export const LIST_PRICE = { month: { 1: 1200, 3: 3300, 6: 6000, 12: 11000 }, p10: 800, p20: 1500 };
+
+// The cards. A card has `cycle` stamps, and every `at` is a stamp that earns a reward. The key of a reward is what is
+// stored in loy_given, so never rename one.
+export const LADDERS = {
+  month: {
+    title: 'Paid months', unit: 'month', cycle: 10,
+    steps: [
+      { key: 'm3', at: 3, label: '1 week free', why: '3 paid months' },
+      { key: 'm6', at: 6, label: '2 weeks free', why: '6 paid months' },
+      { key: 'm10', at: 10, label: '3 weeks free', why: '10 paid months' },
+    ],
+  },
+  p10: {
+    title: '10-class packs', unit: 'pack', cycle: 6,
+    steps: [
+      { key: 'p10a', at: 3, label: '5 free classes', why: '3 packs of 10 classes' },
+      { key: 'p10b', at: 6, label: '10 free classes', why: '6 packs of 10 classes' },
+    ],
+  },
+  p20: {
+    title: '20-class packs', unit: 'pack', cycle: 6,
+    steps: [
+      { key: 'p20a', at: 3, label: '8 free classes', why: '3 packs of 20 classes' },
+      { key: 'p20b', at: 6, label: '12 free classes', why: '6 packs of 20 classes' },
+    ],
+  },
+};
+export const REWARDS = Object.values(LADDERS).flatMap((l) => l.steps.map((s) => s.key));
+export const LABELS = Object.fromEntries(Object.values(LADDERS).flatMap((l) => l.steps.map((s) => [s.key, s.label])));
+
 export const AWAY_DAYS = 10;
 export const AWAY_MAX_DAYS = 60;                 // after two months away they drop off the list
 export const REGULAR_VISITS = 3;                 // classes before somebody counts as a regular
-export const REWARDS = ['shake', 'pt', 'class', 'month'];
 
 const dowOf = (date) => new Date(date + 'T00:00:00Z').getUTCDay(); // 0 = Sunday
-export const weekStart = (date) => addDays(date, -dowOf(date));
-export const isWeekday = (date) => dowOf(date) <= 4;               // Sunday to Thursday
 const dohaStamp = (iso) => new Date(Date.parse(iso) + 3 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' '); // Doha is UTC+3 all year
 const dohaDay = (iso) => dohaStamp(iso).slice(0, 10);
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
@@ -51,61 +82,66 @@ export function monthsOf(plan) {
   return /\b(annual|yearly)\b/i.test(s) ? 12 : 0;
 }
 
-// ---------- the rules ----------
-
-// how many times a total has passed the mark `at` on cards of CARD stamps (at = 5: passed at 5, 15, 25 ...)
-export const passed = (total, at) => Math.floor((total + CARD - at) / CARD);
-
-function side(total, first, firstAt, second, secondAt) {
-  const pos = total % CARD;
-  const next = pos < firstAt ? { reward: first, at: firstAt } : { reward: second, at: secondAt };
-  return { total, card: Math.floor(total / CARD) + 1, pos, next: { ...next, togo: next.at - pos } };
+// Which card a purchase belongs to. source 'm' = a membership, 'p' = a class pack.
+// -> { kind: 'month' | 'p10' | 'p20', n } (n = months, or 1 pack) or null when no card takes it (a 5-class pack, a drop-in ...)
+export function classify(source, plan) {
+  if (source === 'm') {
+    const n = monthsOf(plan);
+    return n ? { kind: 'month', n } : null;
+  }
+  const m = String(plan || '').match(/\b(\d{1,3})[\s-]*class[\s-]*pack/i);
+  const size = m ? +m[1] : 0;
+  return size === 10 ? { kind: 'p10', n: 1 } : size === 20 ? { kind: 'p20', n: 1 } : null;
 }
 
-// stamps = visit stamps, months = paid months, given = { shake: n, pt: n, class: n, month: n } handed out already
-export function summarise(stamps, months, given = {}) {
-  const earned = {
-    shake: passed(stamps, SHAKE_AT),
-    pt: passed(stamps, PT_AT),
-    class: passed(months, CLASSES_AT) * GIFT_CLASSES,
-    month: passed(months, MONTH_AT),
-  };
-  const rewards = {};
-  REWARDS.forEach((k) => { const g = given[k] || 0; rewards[k] = { earned: earned[k], given: g, owed: Math.max(0, earned[k] - g) }; });
-  return {
-    visit: side(stamps, 'shake', SHAKE_AT, 'pt', PT_AT),
-    member: side(months, 'class', CLASSES_AT, 'month', MONTH_AT),
-    rewards,
-  };
+// ---------- the rules ----------
+
+const DISCOUNT_WORDS = /friend|family|airways|crew|ambassador|staff|trainer|employee|student|corporate|gift|free|promo|discount|%|\boff\b/i;
+const FOUNDING = /\bfounding\b/i; // the launch plans: "LCKD FOUNDING 1 MONTH", "FOUNDING 20 CLASS PACK" ...
+
+// Why a purchase does NOT count, in a few words for the coaches; '' when it counts.
+// b = { kind, n, plan, amount }
+export function whyNot(b) {
+  const amount = Number(b && b.amount);
+  if (!b || !(amount > 0)) return b && b.amount == null ? 'No price recorded' : 'Not paid for';
+  if (DISCOUNT_WORDS.test(String(b.plan || ''))) return 'Discounted plan';
+  if (FOUNDING.test(String(b.plan || ''))) return ''; // sold at its own price (850 or 960 a month, 2,500 / 2,700 for 3 months, 9,000 a year, 1,300 for 20 classes): paid is paid
+  const list = b.kind === 'month' ? LIST_PRICE.month[b.n] : LIST_PRICE[b.kind];
+  if (!list) return 'Not a plan with a reward';
+  if (Math.abs(amount - list) >= 0.5) return 'Paid ' + Math.round(amount) + ', full price is ' + list;
+  return '';
+}
+export const countsFull = (b) => !whyNot(b);
+
+// The purchases of one member -> { totals: { month, p10, p20 }, plans: [what the coach sees] }
+export function tally(buys) {
+  const totals = { month: 0, p10: 0, p20: 0 }, plans = [];
+  (buys || []).forEach((b) => {
+    const note = whyNot(b);
+    if (!note) totals[b.kind] += b.n;
+    plans.push({ bought: b.bought, plan: b.plan, kind: b.kind, n: b.n, amount: b.amount == null ? null : Number(b.amount), counts: !note, note });
+  });
+  return { totals, plans };
+}
+
+// totals = { month, p10, p20 } (stamps counted), given = { m3: n, ... } handed out already
+export function summarise(totals, given = {}) {
+  const ladders = [], rewards = {};
+  Object.entries(LADDERS).forEach(([key, L]) => {
+    const total = totals[key] || 0, pos = total % L.cycle, cycles = Math.floor(total / L.cycle);
+    L.steps.forEach((s) => {
+      // reached once in every finished card, plus once more in the card that is running if it is past that stamp
+      const earned = cycles + (pos >= s.at ? 1 : 0);
+      const g = given[s.key] || 0;
+      rewards[s.key] = { earned, given: g, owed: Math.max(0, earned - g), label: s.label, why: s.why, ladder: key };
+    });
+    const next = L.steps.find((s) => s.at > pos);
+    ladders.push({ key, title: L.title, unit: L.unit, total, card: cycles + 1, pos, cycle: L.cycle, marks: L.steps.map((s) => s.at), next: { label: next.label, togo: next.at - pos } });
+  });
+  return { ladders, rewards };
 }
 
 export const anyOwed = (rewards) => REWARDS.some((k) => rewards[k].owed > 0);
-
-// visits [{day,time}], doubles Set of 'weekStart|time', from = 'YYYY-MM-DD HH:MM' the double stamps started (null = they
-// have not) -> { visits, doubled, stamps }
-export function countStamps(visits, doubles, from) {
-  let doubled = 0;
-  visits.forEach((v) => { if (from && v.day + ' ' + v.time >= from && isWeekday(v.day) && doubles.has(weekStart(v.day) + '|' + v.time)) doubled++; });
-  return { visits: visits.length, doubled, stamps: visits.length + doubled };
-}
-
-// The quietest class times, from the day snapshots of one week (Sunday to Thursday). A time must have run at least twice,
-// and there must be more times than we pick, otherwise "quietest" means nothing. -> ['07:00', '10:30', '14:30'] or []
-export function quietTimes(days) {
-  const t = new Map();
-  (days || []).forEach((d) => {
-    if (!d || !Array.isArray(d.classes) || !isWeekday(d.date)) return;
-    d.classes.forEach((c) => {
-      const booked = (c.students || []).filter((s) => s.status === 'enrolled' || s.status === 'completed').length;
-      const x = t.get(c.time) || { time: c.time, sum: 0, n: 0 };
-      x.sum += booked; x.n++;
-      t.set(c.time, x);
-    });
-  });
-  const list = [...t.values()].filter((x) => x.n >= 2);
-  if (list.length <= DOUBLE_TIMES) return [];
-  return list.sort((a, b) => a.sum / a.n - b.sum / b.n || a.time.localeCompare(b.time)).slice(0, DOUBLE_TIMES).map((x) => x.time).sort();
-}
 
 // Which class to offer someone who has been away: their usual weekday and time if it runs in the coming week, else the
 // same time on another day, else the same weekday at the nearest time. Ladies-only classes are only offered to women.
@@ -156,52 +192,38 @@ export async function saveVisits(env, list, today = dohaToday()) {
   return add.length;
 }
 
-// The whole list of paid membership purchases, as the G8TS export has it now: it replaces what we had.
-// list: [{ pid, mid, bought, plan }] (paid ones only). An empty list never wipes anything (that would be a broken export).
-export async function saveMemberships(env, list) {
+// The whole list of PAID memberships ('m') or class packs ('p') as the G8TS export has it now: it replaces what we had of
+// that source. An empty list never wipes anything (that would be a broken export).
+// list: [{ pid, id, bought, plan, amount }]. -> { saved, unknown: [plan names we could not place on a card] }
+export async function saveBuys(env, source, list) {
   const rows = [], unknown = [];
+  const seen = new Set();
   (list || []).forEach((m) => {
-    if (!validPid(m.pid) || !m.mid || !/^\d{4}-\d{2}-\d{2}$/.test(m.bought)) return;
-    const months = monthsOf(m.plan);
-    if (!months) { unknown.push(m.plan); return; }
-    rows.push({ i: m.mid, p: m.pid, b: m.bought, n: months, l: m.plan });
+    if (!validPid(m.pid) || !m.id || !/^\d{4}-\d{2}-\d{2}$/.test(m.bought)) return;
+    const c = classify(source, m.plan);
+    if (!c) { if (source === 'm') unknown.push(m.plan); return; }
+    const bid = source + ':' + m.id;
+    if (seen.has(bid)) return;
+    seen.add(bid);
+    const amount = m.amount == null || m.amount === '' ? NaN : Number(m.amount); // no price (an add-on from before prices were sent) stays empty, it is not 0
+    rows.push({ i: bid, p: m.pid, b: m.bought, k: c.kind, n: c.n, l: m.plan, a: Number.isFinite(amount) ? amount : null });
   });
   if (!rows.length) return { saved: 0, unknown: [...new Set(unknown)] };
   await ensureSchema(env);
-  const stmts = [env.DB.prepare('DELETE FROM loy_months')];
+  const stmts = [env.DB.prepare('DELETE FROM loy_buys WHERE substr(bid, 1, 2) = ?').bind(source + ':')];
   for (let i = 0; i < rows.length; i += CHUNK) {
-    stmts.push(env.DB.prepare(`INSERT OR REPLACE INTO loy_months (mid, pid, bought, months, plan) SELECT ${J('i')}, ${J('p')}, ${J('b')}, ${J('n')}, ${J('l')} FROM json_each(?)`).bind(JSON.stringify(rows.slice(i, i + CHUNK))));
+    stmts.push(env.DB.prepare(`INSERT OR REPLACE INTO loy_buys (bid, pid, bought, kind, n, plan, amount) SELECT ${J('i')}, ${J('p')}, ${J('b')}, ${J('k')}, ${J('n')}, ${J('l')}, ${J('a')} FROM json_each(?)`).bind(JSON.stringify(rows.slice(i, i + CHUNK))));
   }
   await env.DB.batch(stmts); // all or nothing
   return { saved: rows.length, unknown: [...new Set(unknown)] };
-}
-
-// This week's double-stamp times. Worked out once, from the week before, and then kept (so a stamp never changes later).
-// Costs one query, plus 5 storage reads and a write the first time in a week.
-export async function ensureDoubles(env, today = dohaToday()) {
-  await ensureSchema(env);
-  const week = weekStart(today);
-  const { results } = await env.DB.prepare('SELECT time FROM loy_doubles WHERE week = ? ORDER BY time').bind(week).all();
-  if (results && results.length) return { week, times: results.map((r) => r.time).filter(Boolean) };
-  if (!env.BOOKINGS) return { week, times: [] };
-  const dates = [-7, -6, -5, -4, -3].map((n) => addDays(week, n));
-  const days = (await Promise.all(dates.map((d) => env.BOOKINGS.get('day:' + d, 'json')))).filter(Boolean);
-  if (days.length < 3) return { week, times: [] }; // not enough to go on yet: try again next time
-  const times = quietTimes(days);
-  // the row with an empty time only says "this week has been worked out"
-  await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO loy_doubles (week, time) SELECT ?1, value FROM json_each(?2) WHERE NOT EXISTS (SELECT 1 FROM loy_doubles WHERE week = ?1 AND time = '')").bind(week, JSON.stringify(times)),
-    env.DB.prepare("INSERT OR IGNORE INTO loy_doubles (week, time) VALUES (?, '')").bind(week),
-  ]);
-  return { week, times };
 }
 
 // ---------- who sees it ----------
 
 const whoName = (r) => r.by_name || String(r.by_email || '').split('@')[0];
 
-// -> { live, since, day, time, by }. live = coaches see it (the owner always does; members never do, LCKD Track shows nothing). since = 'YYYY-MM-DD HH:MM'
-// (Doha) it first went live, which is when the double stamps started; null if it never has.
+// -> { live, since, day, time, by }. live = coaches see it (the owner always does; members never do, LCKD Track shows nothing).
+// since = 'YYYY-MM-DD HH:MM' (Doha) it first went live; null if it never has.
 export async function getLive(env) {
   await ensureSchema(env);
   const r = await env.DB.prepare('SELECT first_at, hidden_at, by_email, by_name FROM loy_live WHERE id = 1').first();
@@ -210,7 +232,7 @@ export async function getLive(env) {
   return { live: !r.hidden_at, since, day: since.slice(0, 10), time: since.slice(11), by: whoName(r) };
 }
 
-// Shows the card to coaches. The first time also starts the double stamps.
+// Shows the card to coaches.
 export async function goLive(env, { byEmail, byName }, now = new Date()) {
   await ensureSchema(env);
   await env.DB.prepare('INSERT INTO loy_live (id, first_at, by_email, by_name) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET hidden_at = NULL')
@@ -225,62 +247,50 @@ export async function hideCard(env, now = new Date()) {
 
 // ---------- reading ----------
 
-// What has been counted so far, so the owner can see that the past classes have arrived.
+// What has been counted so far, so the owner can see that the past classes and purchases have arrived.
 export async function totals(env) {
   await ensureSchema(env);
-  const [v, m] = await env.DB.batch([
+  const [v, b] = await env.DB.batch([
     env.DB.prepare('SELECT COUNT(*) AS classes, COUNT(DISTINCT pid) AS members, MIN(day) AS first FROM loy_visits'),
-    env.DB.prepare('SELECT COUNT(*) AS purchases FROM loy_months'),
+    env.DB.prepare('SELECT kind, n, plan, amount FROM loy_buys'),
   ]);
-  const a = (v.results || [])[0] || {}, b = (m.results || [])[0] || {};
-  return { classes: a.classes || 0, members: a.members || 0, first: a.first || null, purchases: b.purchases || 0 };
+  const a = (v.results || [])[0] || {}, rows = b.results || [];
+  return { classes: a.classes || 0, members: a.members || 0, first: a.first || null, purchases: rows.length, counted: rows.filter(countsFull).length };
 }
 
 // One member's card.   state = getLive(), when the caller has it already
 export async function memberCard(env, pid, today = dohaToday(), state) {
   const st = state || (await getLive(env));
-  const doubles = await ensureDoubles(env, today);
-  const [v, d, m, g] = await env.DB.batch([
-    env.DB.prepare('SELECT day, time FROM loy_visits WHERE pid = ? AND day <= ? ORDER BY day, time').bind(pid, today),
-    env.DB.prepare("SELECT week, time FROM loy_doubles WHERE week >= ? AND time <> ''").bind(weekStart(st.day || today)),
-    env.DB.prepare('SELECT bought, months, plan FROM loy_months WHERE pid = ? ORDER BY bought, mid').bind(pid),
+  const [b, g] = await env.DB.batch([
+    env.DB.prepare('SELECT bought, kind, n, plan, amount FROM loy_buys WHERE pid = ? AND bought <= ? ORDER BY bought, bid').bind(pid, today),
     env.DB.prepare('SELECT id, reward, by_email, by_name, created_at FROM loy_given WHERE pid = ? AND undone_at IS NULL ORDER BY id DESC').bind(pid),
   ]);
-  const visits = v.results || [], plans = m.results || [], rows = g.results || [];
-  const count = countStamps(visits, new Set((d.results || []).map((r) => r.week + '|' + r.time)), st.since);
-  const months = plans.reduce((a, p) => a + p.months, 0);
+  const rows = g.results || [];
+  const { totals: t, plans } = tally(b.results || []);
   const given = {};
   rows.forEach((r) => { given[r.reward] = (given[r.reward] || 0) + 1; });
   return {
-    active: true, live: st.live, doublesFrom: st.day, first: visits.length ? visits[0].day : null, today, doubles,
-    visits: count.visits, doubled: count.doubled,
-    ...summarise(count.stamps, months, given),
+    active: true, live: st.live, today, labels: LABELS,
+    ...summarise(t, given),
     plans,
     given: rows.filter((r) => REWARDS.includes(r.reward)).slice(0, 40).map((r) => ({ id: r.id, reward: r.reward, day: dohaDay(r.created_at), by: whoName(r), email: r.by_email })),
   };
 }
 
 // Everyone who has a reward waiting. -> [{ pid, rewards }]
-export async function owedList(env, today = dohaToday(), state) {
-  const st = state || (await getLive(env));
-  const [v, m, g] = await env.DB.batch([
-    env.DB.prepare(
-      `SELECT v.pid AS pid, COUNT(*) + COUNT(d.time) AS stamps FROM loy_visits v
-       LEFT JOIN loy_doubles d ON d.week = date(v.day, '-' || strftime('%w', v.day) || ' days') AND d.time = v.time AND strftime('%w', v.day) IN ('0','1','2','3','4') AND v.day || ' ' || v.time >= ?
-       WHERE v.day <= ? GROUP BY v.pid`
-    ).bind(st.since || '9999', today), // '9999': the double stamps have not started, so nothing counts double
-    env.DB.prepare('SELECT pid, SUM(months) AS months FROM loy_months GROUP BY pid'),
+export async function owedList(env, today = dohaToday()) {
+  await ensureSchema(env);
+  const [b, g] = await env.DB.batch([
+    env.DB.prepare('SELECT pid, bought, kind, n, plan, amount FROM loy_buys WHERE bought <= ? ORDER BY pid, bought, bid').bind(today),
     env.DB.prepare('SELECT pid, reward, COUNT(*) AS n FROM loy_given WHERE undone_at IS NULL GROUP BY pid, reward'),
   ]);
-  const all = new Map();
-  const of = (pid) => all.get(pid) || all.set(pid, { stamps: 0, months: 0, given: {} }).get(pid);
-  (v.results || []).forEach((r) => { of(r.pid).stamps = r.stamps; });
-  (m.results || []).forEach((r) => { of(r.pid).months = r.months; });
-  (g.results || []).forEach((r) => { of(r.pid).given[r.reward] = r.n; });
+  const byPid = new Map(), given = new Map();
+  (b.results || []).forEach((r) => { if (!byPid.has(r.pid)) byPid.set(r.pid, []); byPid.get(r.pid).push(r); });
+  (g.results || []).forEach((r) => { if (!given.has(r.pid)) given.set(r.pid, {}); given.get(r.pid)[r.reward] = r.n; });
   const out = [];
-  all.forEach((x, pid) => {
-    const s = summarise(x.stamps, x.months, x.given);
-    if (anyOwed(s.rewards)) out.push({ pid, rewards: s.rewards });
+  byPid.forEach((rows, pid) => {
+    const { rewards } = summarise(tally(rows).totals, given.get(pid) || {});
+    if (anyOwed(rewards)) out.push({ pid, rewards });
   });
   return out;
 }
@@ -313,8 +323,8 @@ export async function awayList(env, today = dohaToday()) {
 export async function recentGiven(env, limit = 10) {
   await ensureSchema(env);
   const { results } = await env.DB.prepare(
-    "SELECT id, pid, reward, by_email, by_name, created_at FROM loy_given WHERE reward <> 'note' AND undone_at IS NULL ORDER BY id DESC LIMIT ?"
-  ).bind(limit).all();
+    'SELECT id, pid, reward, by_email, by_name, created_at FROM loy_given WHERE reward IN (SELECT value FROM json_each(?)) AND undone_at IS NULL ORDER BY id DESC LIMIT ?'
+  ).bind(JSON.stringify(REWARDS), limit).all();
   return (results || []).map((r) => ({ id: r.id, pid: r.pid, reward: r.reward, day: dohaDay(r.created_at), by: whoName(r), email: r.by_email }));
 }
 

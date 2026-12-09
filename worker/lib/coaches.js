@@ -213,7 +213,7 @@ const SCHEMA = [
     time TEXT NOT NULL,
     PRIMARY KEY (pid, day, time)
   )`,
-  // Paid membership purchases, as the G8TS membership export has them (replaced as a whole by the sync).
+  // (Old: paid membership purchases of the first loyalty card; no longer used, replaced by loy_buys.)
   `CREATE TABLE IF NOT EXISTS loy_months (
     mid TEXT PRIMARY KEY,
     pid TEXT NOT NULL,
@@ -222,13 +222,25 @@ const SCHEMA = [
     plan TEXT NOT NULL DEFAULT ''
   )`,
   'CREATE INDEX IF NOT EXISTS loy_months_by_pid ON loy_months (pid)',
-  // The class times that count double in each studio week (week = its Sunday; time '' only marks the week as worked out).
+  // Paid purchases of memberships ('m:' + membership id) and class packs ('p:' + a key made by the add-on), with the price paid:
+  // the loyalty card only counts plans paid in full. kind = month | p10 | p20, n = months (1 for a pack). Replaced per source by the sync.
+  `CREATE TABLE IF NOT EXISTS loy_buys (
+    bid TEXT PRIMARY KEY,
+    pid TEXT NOT NULL,
+    bought TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    plan TEXT NOT NULL DEFAULT '',
+    amount REAL
+  )`,
+  'CREATE INDEX IF NOT EXISTS loy_buys_by_pid ON loy_buys (pid)',
+  // (Old: the double-stamp class times of the first loyalty card; no longer used.)
   `CREATE TABLE IF NOT EXISTS loy_doubles (
     week TEXT NOT NULL,
     time TEXT NOT NULL,
     PRIMARY KEY (week, time)
   )`,
-  // Rewards handed out (shake, pt, class, month) and "we saved your spot" notes sent (note). Undo only fills undone_at.
+  // Rewards handed out (the keys in LADDERS in lib/loyalty.js: m3, m6, m10, p10a ...; the first card used shake, pt, class, month) and "we saved your spot" notes sent (note). Undo only fills undone_at.
   `CREATE TABLE IF NOT EXISTS loy_given (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pid TEXT NOT NULL,

@@ -212,6 +212,8 @@ async function member({ request, env }) {
 // The loyalty card is a coaches' tool for now: nothing about it shows in LCKD Track, not even to the owner. To show it to
 // members later, set TRACK_SHOWS_LOYALTY to true (then they get it once the owner has gone live; before that only the member
 // account that signed in with the owner's email, OWNER_EMAIL, sees it as a preview).
+// NOTE: the Rewards tab in you/you.js still draws the FIRST card (visit stamps, shakes, PT). Rewrite it for the three
+// purchase cards (card.ladders, card.rewards, card.plans) before turning this on.
 const TRACK_SHOWS_LOYALTY = false;
 async function loyaltyFor(env, who) {
   if (!TRACK_SHOWS_LOYALTY) return { show: false, st: null };
@@ -303,7 +305,7 @@ async function card(c) {
   const l = await loyaltyFor(c.env, m.who);
   if (!l.show) return json({ active: false });
   const x = await memberCard(c.env, m.pid, dohaToday(), l.st);
-  return json({ ...x, given: x.given.map((g) => ({ reward: g.reward, day: g.day })), plans: x.plans.map((p) => ({ bought: p.bought, months: p.months })) });
+  return json({ ...x, given: x.given.map((g) => ({ reward: g.reward, day: g.day })), plans: x.plans.map((p) => ({ bought: p.bought, plan: p.plan, counts: p.counts })) });
 }
 
 async function log(c) {

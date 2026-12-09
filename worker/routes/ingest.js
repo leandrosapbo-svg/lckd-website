@@ -8,7 +8,8 @@
 //              first one, both counted by the add-on before it cut the list. Missing = an add-on that was not reloaded.)
 //         directory?: { shard, people: [ { pin, name, phone, gender?, email? } ] } }   (email is only kept as a keyed hash)      one shard of the student search list
 //         visits?: [ { pin, done: [ 'YYYY-MM-DD HH:MM' ], gone: [ ... ] } ],           classes attended / not (loyalty card)
-//         memberships?: [ { pin, id, bought: 'YYYY-MM-DD', plan } ]                    every PAID membership purchase (loyalty card)
+//         memberships?: [ { pin, id, bought: 'YYYY-MM-DD', plan, amount } ]            every PAID membership purchase, with the price paid (loyalty card)
+//         packs?: [ { pin, id, bought: 'YYYY-MM-DD', plan, amount } ]                  every PAID class pack purchase (loyalty card)
 //
 // Student PINs are turned into private ids (pid) here and thrown away; the PIN is never stored.
 // The answer's "loyalty" is false when something for the loyalty card could not be saved (the add-on then sends it again).
@@ -18,7 +19,7 @@ import { makePid, makeEmailHash } from '../lib/pid.js';
 import { SHARDS, forgetDirectory } from '../lib/directory.js';
 import { ingestTokenOk } from '../lib/token.js';
 import { hasDb } from '../lib/coaches.js';
-import { saveVisits, saveMemberships, ensureDoubles } from '../lib/loyalty.js';
+import { saveVisits, saveBuys } from '../lib/loyalty.js';
 import { dohaToday } from '../lib/data.js';
 
 const ALLOWED_ORIGINS = ['https://lckd.g8ts.app']; // the admin site the old in-page collector ran on
@@ -155,10 +156,10 @@ export async function onRequest({ request, env }) {
   }
   const days = body && body.days, histories = body && body.histories;
   const directory = body && body.directory ? cleanDirectory(body.directory) : null;
-  const visits = body && body.visits, memberships = body && body.memberships;
-  if (!body || (!Array.isArray(days) && !Array.isArray(histories) && !directory && !Array.isArray(visits) && !Array.isArray(memberships))) return json({ error: 'Bad request.' }, 400, cors);
+  const visits = body && body.visits, memberships = body && body.memberships, packs = body && body.packs;
+  if (!body || (!Array.isArray(days) && !Array.isArray(histories) && !directory && !Array.isArray(visits) && !Array.isArray(memberships) && !Array.isArray(packs))) return json({ error: 'Bad request.' }, 400, cors);
   if ((days && (days.length < 1 || days.length > 14)) || (histories && histories.length > 100)) return json({ error: 'Bad request.' }, 400, cors);
-  if ((visits && (!Array.isArray(visits) || visits.length > 200)) || (memberships && (!Array.isArray(memberships) || memberships.length > 8000))) return json({ error: 'Bad request.' }, 400, cors);
+  if ((visits && (!Array.isArray(visits) || visits.length > 200)) || (memberships && (!Array.isArray(memberships) || memberships.length > 8000)) || (packs && (!Array.isArray(packs) || packs.length > 8000))) return json({ error: 'Bad request.' }, 400, cors);
 
   const now = new Date().toISOString();
   const pidCache = new Map();
@@ -229,7 +230,7 @@ export async function onRequest({ request, env }) {
   // The loyalty card (D1). Never fails the sync: a problem is only reported back, so the add-on sends it again.
   let loyalty = true, unknownPlans;
   const today = dohaToday();
-  if (days || visits || memberships) {
+  if (days || visits || memberships || packs) {
     try {
       if (!hasDb(env)) throw new Error('no database');
       const list = [...attended.values()];
@@ -238,16 +239,22 @@ export async function onRequest({ request, env }) {
         if (pin) list.push({ pid: await pidOf(pin), done: cleanSlots(v.done), gone: cleanSlots(v.gone) });
       }
       await saveVisits(env, list, today);
-      if (memberships) {
+      for (const [source, list] of [['m', memberships], ['p', packs]]) {
+        if (!list) continue;
         const rows = [];
-        for (const m of memberships) {
+        for (const m of list) {
           const pin = cleanPin(m && m.pin);
-          if (pin && isDate(m.bought)) rows.push({ pid: await pidOf(pin), mid: str(m.id, 20), bought: m.bought, plan: str(m.plan, 60) });
+          const amount = m && typeof m.amount === 'number' && Number.isFinite(m.amount) ? m.amount : null; // null = an add-on from before prices were sent
+          if (!pin || !isDate(m.bought)) continue;
+          const pid = await pidOf(pin);
+          // The add-on makes a class pack's id from the member's PIN ("482913~2026-11-18~800~P1~1"): the PIN must never be stored,
+          // so its place in the id is taken by the private id.
+          const raw = str(m.id, 80);
+          rows.push({ pid, id: raw.startsWith(pin + '~') ? pid + raw.slice(pin.length) : raw, bought: m.bought, plan: str(m.plan, 60), amount });
         }
-        const r = await saveMemberships(env, rows);
-        if (r.unknown.length) unknownPlans = r.unknown.slice(0, 10); // paid plans whose length we cannot tell from the name
+        const r = await saveBuys(env, source, rows);
+        if (source === 'm' && r.unknown.length) unknownPlans = r.unknown.slice(0, 10); // paid plans whose length we cannot tell from the name
       }
-      if (days) await ensureDoubles(env, today); // the first sync of a week works out the double-stamp classes
     } catch (e) { loyalty = false; }
   }
 
