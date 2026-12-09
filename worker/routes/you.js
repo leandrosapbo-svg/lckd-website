@@ -267,20 +267,21 @@ async function home(c) {
   });
 }
 
-const HIST_CAP = 60; // the sync add-on keeps only each member's newest 60 bookings (every status), so a history this long is cut off
+const HIST_CAP = 60; // the sync add-on keeps only each member's newest 60 bookings (every status), so a history this long may be cut off
 
 // Their badges: the same ones the coaches see on the student sheet (lib/achievements.js), worked out from the history
 // that is read for the week anyway, so they cost no extra lookups.
+// The class count is the add-on's true lifetime total when it sent one (s.life, lib/history.js): the rows alone stop at 60 bookings.
 function badges(s, today) {
-  const classes = s.rows.filter((r) => r && r.status === 'completed' && r.date).length;
+  const classes = s.life.classes;
   const stored = s.profile && Array.isArray(s.profile.bookings) ? s.profile.bookings : [];
   let since = null; // set when older classes may be missing, so the page says so instead of showing a total with confidence
   if (!s.profile) since = s.saved.map((r) => r.date).filter((d) => d <= today).sort()[0] || null; // only the days we saved ourselves
-  else if (stored.length >= HIST_CAP) since = stored.map((r) => r && r.date).filter(Boolean).sort()[0] || null;
+  else if (stored.length >= HIST_CAP && !s.life.known) since = stored.map((r) => r && r.date).filter(Boolean).sort()[0] || null; // (known = the add-on counted the whole history)
   return {
     classes,
     next: nextMilestone(classes),
-    achievements: achievementsFor(s.rows, s.profile && s.profile.plan, today)
+    achievements: achievementsFor(s.rows, s.profile && s.profile.plan, today, s.life)
       .map((a) => (a.key === 'm1' ? { ...a, text: 'First class done' } : a)), // the shared wording speaks about "their" class
     since,
   };

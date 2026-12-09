@@ -24,7 +24,7 @@ export async function onRequestGet({ request, env }) {
 
   const today = dohaToday();
   if (env.DEMO !== '1' && !env.BOOKINGS) return json({ error: 'Bookings storage is not set up yet.' }, 503);
-  const { source, profile, saved, gender: savedGender, bdDays, bdAge, rows } = await loadStudent(env, pid, today);
+  const { source, profile, saved, gender: savedGender, bdDays, bdAge, rows, life } = await loadStudent(env, pid, today);
   let gender = savedGender;
 
   // The search list knows their phone number, and their gender when they were not booked lately (found through
@@ -37,7 +37,7 @@ export async function onRequestGet({ request, env }) {
   let chat = null;
   try { if (hasDb(env)) chat = await lastTalk(env, pid); } catch (e) { chat = null; }
 
-  const summary = summarize(rows, today);
+  const summary = summarize(rows, today, life); // (the class count and first day use the add-on's true totals when it sent them)
   const birthday = pickBirthday(bdDays, today);
   const oldestSaved = saved.map((r) => r.date).sort()[0] || null;
 
@@ -53,7 +53,7 @@ export async function onRequestGet({ request, env }) {
     birthday,
     turning: birthday && bdAge[birthday] ? bdAge[birthday] : null, // the age they turn on it, when the sync knows it
     // badges they have earned (none = the page shows no achievements section), worked out from their whole history
-    achievements: achievementsFor(rows, profile && profile.plan, today),
+    achievements: achievementsFor(rows, profile && profile.plan, today, life),
     // for G8TS-app members there is no profile, so history only goes back as far as we saved it
     limitedSince: profile ? null : oldestSaved,
     plan: (profile && profile.plan) || [],

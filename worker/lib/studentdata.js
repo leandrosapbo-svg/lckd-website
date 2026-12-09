@@ -6,12 +6,13 @@
 // route may call this once (plus a few small lookups of its own), not in a loop.
 
 import { dohaToday, addDays, demoHistoryRows, demoBirthday } from './data.js';
-import { normStatus, mergeRows } from './history.js';
+import { normStatus, mergeRows, classTotals } from './history.js';
 
 export const LOOK_BACK = 30;  // days of our own saved snapshots to search
 export const LOOK_AHEAD = 7;
 
-// -> { source, profile, saved, gender, bdDays, bdAge, rows }
+// -> { source, profile, saved, gender, bdDays, bdAge, rows, life }
+//    life   = classTotals(rows, profile): the class count to show (the add-on's true total when it sent one), see lib/history.js
 //    bdDays = days they were booked on that were their birthday (the sync marks those bookings)
 //    bdAge  = day -> the age they turned on it (0 = not known)
 export async function loadStudent(env, pid, today = dohaToday()) {
@@ -46,5 +47,6 @@ export async function loadStudent(env, pid, today = dohaToday()) {
     });
   }
 
-  return { source, profile, saved, gender, bdDays, bdAge, rows: mergeRows(profile && profile.bookings, saved) };
+  const rows = mergeRows(profile && profile.bookings, saved);
+  return { source, profile, saved, gender, bdDays, bdAge, rows, life: classTotals(rows, profile) };
 }

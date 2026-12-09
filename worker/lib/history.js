@@ -10,22 +10,54 @@ export function normStatus(s) {
   return 'booked';
 }
 
+// Two rows for the same class (same date and time) are ONE booking seen twice: cancelled and booked again, or the
+// profile and our own snapshot both listing it. The status that says the most about whether they came wins, whatever
+// order the rows come in: completed over noshow over booked over cancelled. (An unknown status ranks lowest.)
+const RANK = { cancelled: 0, booked: 1, noshow: 2, completed: 3 };
+const rank = (s) => (RANK[s] === undefined ? -1 : RANK[s]);
+
+function joinRows(a, b) {
+  const [win, lose] = rank(b.status) > rank(a.status) ? [b, a] : [a, b];
+  const out = { ...win };
+  // the snapshot knows how they booked and where they stood; the profile knows the final status
+  if (!out.type && lose.type) out.type = lose.type;
+  if (!out.zone && lose.zone) { out.zone = lose.zone; out.spot = lose.spot; }
+  if (!out.status && lose.status) out.status = lose.status;
+  if (!out.kind && lose.kind) out.kind = lose.kind;
+  return out;
+}
+
 // profileRows: [{date,time,status,type,zone,spot}] from the G8TS profile (may be empty)
 // savedRows:   same shape, found in our own day snapshots
 export function mergeRows(profileRows, savedRows) {
   const map = new Map();
-  (profileRows || []).forEach((r) => map.set(r.date + '|' + r.time, { ...r }));
-  (savedRows || []).forEach((r) => {
+  [...(profileRows || []), ...(savedRows || [])].forEach((r) => {
+    if (!r) return;
     const k = r.date + '|' + r.time;
     const have = map.get(k);
-    if (!have) { map.set(k, { ...r }); return; }
-    // the snapshot knows how they booked and where they stood; the profile knows the final status
-    if (!have.type) have.type = r.type;
-    if (!have.zone) { have.zone = r.zone; have.spot = r.spot; }
-    if (!have.status) have.status = r.status;
-    if (r.kind) have.kind = r.kind;
+    map.set(k, have ? joinRows(have, r) : { ...r });
   });
   return [...map.values()].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+}
+
+// The sync add-on keeps only each member's newest 60 bookings (every status), but it counts their completed classes
+// over the WHOLE G8TS history before cutting it, and sends that as profile.total (+ profile.first, the day of the
+// first completed class). No total = an add-on that was not reloaded yet, or a history that was never cut.
+//   rows    the merged rows (mergeRows)
+//   profile the hist:<pid> record, or null
+// -> { classes, hidden, first, known }
+//    classes  completed classes: the larger of the true total and the rows we hold
+//    hidden   completed classes older than every row we hold (their dates are not known, except the very first)
+//    first    day of the first completed class when the add-on told us (only given for a cut history), else null
+//    known    true when the add-on gave a total, so the count is the member's whole history
+export function classTotals(rows, profile) {
+  const counted = (rows || []).filter((r) => r && r.status === 'completed' && r.date).length;
+  const total = profile && Number.isInteger(profile.total) && profile.total >= 0 ? profile.total : null;
+  if (total === null) return { classes: counted, hidden: 0, first: null, known: false };
+  const stored = new Set();
+  ((profile && profile.bookings) || []).forEach((b) => { if (b && b.status === 'completed') stored.add(b.date + '|' + b.time); });
+  const first = /^\d{4}-\d{2}-\d{2}$/.test(String(profile.first || '')) ? profile.first : null;
+  return { classes: Math.max(total, counted), hidden: Math.max(0, total - stored.size), first, known: true };
 }
 
 function top(counts, min) {
@@ -34,11 +66,14 @@ function top(counts, min) {
   return best;
 }
 
-export function summarize(rows, today) {
+// life = classTotals(rows, profile): when the add-on told us the member's true totals, they replace what the (cut) rows show
+export function summarize(rows, today, life) {
   const live = rows.filter((r) => r.status !== 'cancelled');
   const attended = live.filter((r) => r.status === 'completed');
   const dates = live.map((r) => r.date).sort();
-  const first = dates[0] || null;
+  let first = dates[0] || null;
+  if (life && life.first && (!first || life.first < first)) first = life.first; // older classes the rows no longer hold
+  const attendedCount = life ? life.classes : attended.length;
   const lastVisit = attended.map((r) => r.date).sort().pop() || null;
   const weeks = first ? Math.max(1, (Date.parse(today) - Date.parse(first)) / (7 * 86400000)) : 1;
 
@@ -53,11 +88,11 @@ export function summarize(rows, today) {
     firstClass: first,
     lastVisit,
     booked: live.length,
-    attended: attended.length,
+    attended: attendedCount,
     noShows: live.filter((r) => r.status === 'noshow').length,
     cancelled: rows.length - live.length,
     upcoming: live.filter((r) => r.status === 'booked' && r.date >= today).length,
-    perWeek: attended.length ? Math.round((attended.length / weeks) * 10) / 10 : 0,
+    perWeek: attendedCount ? Math.round((attendedCount / weeks) * 10) / 10 : 0,
     types,
     favZone: top(zones, 1),
     usualTime: top(times, 2),

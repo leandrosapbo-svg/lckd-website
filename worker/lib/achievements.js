@@ -2,6 +2,9 @@
 // Pure functions (rows in, badges out), so they can be tested without a server.
 //
 // rows  = the merged class history, any order: [{ date, time, status, type, zone, ... }] (see history.js)
+// life  = classTotals(rows, profile) from history.js, when known: the sync add-on keeps only a member's newest 60
+//         bookings but counts their whole history, so `life.hidden` completed classes are older than every row we
+//         hold. They count for the class milestones; only the very first of them has a date (life.first).
 // A badge is only ever returned when it has been earned, so a brand-new member simply has none (the page then
 // shows no achievements section at all).
 
@@ -37,14 +40,21 @@ const AWAY_DAYS = 10; // the same "long break" the sync uses for the Talk to the
 
 function earliest(dates) { return dates.length ? dates.slice().sort()[0] : null; }
 
-export function achievementsFor(rows, plan, today) {
+export function achievementsFor(rows, plan, today, life) {
   const attended = (rows || []).filter((r) => r && r.status === 'completed' && r.date).slice().sort(byTime);
   const out = [];
   const add = (key, icon, title, text, date) => out.push({ key, icon, title, text, date: date || null });
 
-  // 1. class milestones
+  // 1. class milestones. The n-th class overall is the (n - hidden)-th of the rows we hold, because the hidden ones
+  //    came first; a milestone inside the hidden ones has no date (except the first class, which the add-on dates).
+  const hidden = life && life.hidden > 0 ? life.hidden : 0;
+  const total = life ? life.classes : attended.length; // the same count the page shows
   MILESTONES.forEach(([n, icon, title, text]) => {
-    if (attended.length >= n) add('m' + n, icon, title, text, attended[n - 1].date);
+    if (total < n) return;
+    const row = attended[n - 1 - hidden];
+    let date = row ? row.date : null;
+    if (n === 1 && life && life.first && (!date || life.first < date)) date = life.first;
+    add('m' + n, icon, title, text, date);
   });
 
   // 2. weeks in a row

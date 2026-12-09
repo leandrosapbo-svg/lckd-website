@@ -3,7 +3,9 @@
 //
 // POST /api/admin/ingest   Authorization: Bearer <INGEST_TOKEN>
 // body: { days?: [ { date: 'YYYY-MM-DD', classes: [ ... ] } ],          the day snapshots (see _lib/data.js)
-//         histories?: [ { pin, plan: [...], bookings: [...] } ],         what each student's G8TS profile says
+//         histories?: [ { pin, plan: [...], bookings: [...], total?, first? } ],   what each student's G8TS profile says
+//             (bookings = their newest 60; total = classes they completed in their WHOLE history and first = the day of the
+//              first one, both counted by the add-on before it cut the list. Missing = an add-on that was not reloaded.)
 //         directory?: { shard, people: [ { pin, name, phone, gender?, email? } ] } }   (email is only kept as a keyed hash)      one shard of the student search list
 //         visits?: [ { pin, done: [ 'YYYY-MM-DD HH:MM' ], gone: [ ... ] } ],           classes attended / not (loyalty card)
 //         memberships?: [ { pin, id, bought: 'YYYY-MM-DD', plan } ]                    every PAID membership purchase (loyalty card)
@@ -26,6 +28,7 @@ const STATUSES = ['enrolled', 'completed', 'noshow'];
 const HIST_STATUSES = ['booked', 'completed', 'noshow', 'cancelled'];
 const ZONES = ['S', 'C', 'H'];
 const MAX_BODY = 2 * 1024 * 1024;
+const MAX_TOTAL = 99999; // classes one member can have completed (a sanity limit)
 const KEEP_SECONDS = 400 * 24 * 3600;
 
 function corsHeaders(request) {
@@ -93,7 +96,10 @@ function cleanHistory(h) {
       spot: Number.isInteger(b.spot) && b.spot >= 0 && b.spot < 100 ? b.spot : 0,
     });
   }
-  return { pin, plan, bookings };
+  // The true lifetime numbers (see above). Absent or odd values are simply not stored, which is how an older add-on looks.
+  const total = Number.isInteger(h.total) && h.total >= 0 && h.total <= MAX_TOTAL ? h.total : undefined;
+  const first = total !== undefined && isDate(h.first) && !Number.isNaN(Date.parse(h.first + 'T00:00:00Z')) ? h.first : undefined;
+  return { pin, plan, bookings, total, first };
 }
 
 // ['2026-11-30 17:30', ...] -> [{ day, time }]
@@ -192,9 +198,11 @@ export async function onRequest({ request, env }) {
     const pid = await pidOf(clean.pin);
     if (canCompare) {
       const prev = await env.BOOKINGS.get('hist:' + pid, 'json');
-      if (prev && JSON.stringify({ plan: prev.plan, bookings: prev.bookings }) === JSON.stringify({ plan: clean.plan, bookings: clean.bookings })) { sameHistories++; continue; }
+      const same = (x) => JSON.stringify({ plan: x.plan, bookings: x.bookings, total: x.total, first: x.first });
+      if (prev && same(prev) === same(clean)) { sameHistories++; continue; }
     }
-    await env.BOOKINGS.put('hist:' + pid, JSON.stringify({ updated: now, plan: clean.plan, bookings: clean.bookings }), { expirationTtl: KEEP_SECONDS });
+    // (total and first are left out of the record when the add-on did not send them: no total = today's behaviour)
+    await env.BOOKINGS.put('hist:' + pid, JSON.stringify({ updated: now, plan: clean.plan, bookings: clean.bookings, total: clean.total, first: clean.first }), { expirationTtl: KEEP_SECONDS });
     savedHistories++;
   }
 

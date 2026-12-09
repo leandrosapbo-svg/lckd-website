@@ -43,9 +43,9 @@ export async function onRequestGet({ request, env }) {
   if (pid !== null) {
     if (!/^[A-Za-z0-9_-]{8,32}$/.test(pid)) return json({ error: 'Bad student.' }, 400);
     if (env.DEMO !== '1' && !env.BOOKINGS) return json({ error: 'Bookings storage is not set up yet.' }, 503);
-    const { profile, rows } = await loadStudent(env, pid, today);
-    const badges = achievementsFor(rows, profile && profile.plan, today).map((a) => ({ key: a.key, icon: a.icon, title: a.title, text: a.text, fresh: a.fresh }));
-    const attended = rows.filter((r) => r.status === 'completed').length;
+    const { profile, rows, life } = await loadStudent(env, pid, today);
+    const badges = achievementsFor(rows, profile && profile.plan, today, life).map((a) => ({ key: a.key, icon: a.icon, title: a.title, text: a.text, fresh: a.fresh }));
+    const attended = life.classes; // the true lifetime total when the sync add-on sent it (the rows stop at 60 bookings)
     return json({ pid, attended, next: nextMilestone(attended), badges });
   }
 
