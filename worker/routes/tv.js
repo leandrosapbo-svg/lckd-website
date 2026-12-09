@@ -8,7 +8,8 @@
 //   ?date=YYYY-MM-DD&time=HH:MM[&kind=Ladies only]   one class:  { ..., students: [{ pid, name, firstClass, birthday, milestone }] }
 //   ?pid=...                                 one student:        { pid, attended, next: { n, icon, title, togo } | null, badges: [{ key, icon, title, text, fresh }] }
 //
-// Each call stays inside the free plan's 50 lookups per request: the class calls read 2 records, the student call 39.
+// Each call stays inside the free plan's 50 lookups per request: the class calls read 2 records plus the histories of the
+// students in that class flagged "first class ever" (to check the flag, at most 40), the student call 39.
 
 import { json } from '../lib/auth.js';
 import { getBookings, dohaToday, addDays } from '../lib/data.js';
@@ -55,7 +56,8 @@ export async function onRequestGet({ request, env }) {
   if (date < addDays(today, -1) || date > addDays(today, 7)) return json({ error: 'Date out of range.' }, 400);
 
   let day;
-  try { day = await getBookings(date, env); } catch (e) { return json({ error: 'Could not load bookings.' }, 503); }
+  const wantTime = q.get('time'), wantKind = q.get('kind') === 'Ladies only' ? 'Ladies only' : 'Mixed';
+  try { day = await getBookings(date, env, wantTime === null ? { skipFirstCheck: true } : { only: { time: wantTime, kind: wantKind } }); } catch (e) { return json({ error: 'Could not load bookings.' }, 503); }
   const head = { date, updated: day.updated || null, synced: day.synced || null };
   const classes = Array.isArray(day.classes) ? day.classes : [];
   const live = (s) => s && s.name && s.status !== 'noshow';

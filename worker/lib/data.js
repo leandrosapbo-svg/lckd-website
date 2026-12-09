@@ -14,6 +14,8 @@
 //   status = enrolled | completed | noshow   (cancelled bookings are left out)
 //   first  = their very first class ever;  bd = their birthday is on this day;  cn = this booking is their 10th / 25th / 50th ... class
 
+import { doneInfo, doneBefore } from './history.js';
+
 const CAPACITY = 50;
 const ZONES = [
   { key: 'S', name: 'Strength', capacity: 14 },
@@ -170,7 +172,8 @@ export function demoDirectory() {
   return out;
 }
 
-export async function getBookings(date, env) {
+// opts.only = { time, kind }: only that class needs its "first class ever" flags checked (fewer lookups); opts.skipFirstCheck: none do
+export async function getBookings(date, env, opts = {}) {
   if (env.DEMO === '1') return sampleBookings(date);
   if (!env.BOOKINGS) throw new Error('Bookings storage is not set up.');
   const [saved, meta] = await Promise.all([env.BOOKINGS.get('day:' + date, 'json'), env.BOOKINGS.get('meta:sync', 'json')]);
@@ -181,7 +184,43 @@ export async function getBookings(date, env) {
   // looked at it (kept in meta:sync), not when the numbers last changed.
   let updated = saved.updated;
   if (meta && meta.at && meta.from <= date && date <= meta.to && meta.at > updated) updated = meta.at;
+  if (!opts.skipFirstCheck) { try { await dropStaleFirsts(env, saved, opts.only); } catch (e) { /* the flags stay as they were saved */ } }
   return { ...saved, updated, synced, source: 'live', zones: ZONES };
+}
+
+// ---- "First class ever" flags that the member's own history disproves (see doneBefore in history.js) ----
+// Only flagged students cost a lookup (their hist:<pid> record). A request may make 50 KV lookups on the free plan and
+// the day itself uses 2, so at most FIRST_LOOKUPS records are read per day served; the rest keep their flag. What was
+// learned is remembered for a few minutes in this Worker's memory, so a page that refreshes every minute does not read
+// them again each time (KV also allows only 100,000 reads a day).
+const FIRST_LOOKUPS = 40;
+const FIRST_MEMO_MS = 5 * 60 * 1000;
+const FIRST_MEMO_MAX = 2000;
+const firstMemo = new Map(); // pid -> { at, info }  (info = doneInfo(profile), null = no history record)
+
+// day = the saved day record (changed in place). only = { time, kind }: just that class (the studio TV asks for one class)
+async function dropStaleFirsts(env, day, only) {
+  const flagged = [];
+  (day.classes || []).forEach((c) => {
+    if (only && (c.time !== only.time || c.kind !== only.kind)) return;
+    (c.students || []).forEach((s) => { if (s && s.first === true && s.pid) flagged.push({ s, time: c.time }); });
+  });
+  if (!flagged.length) return;
+  const now = Date.now();
+  const need = [...new Set(flagged.map((f) => f.s.pid))].filter((pid) => !(firstMemo.get(pid) && now - firstMemo.get(pid).at < FIRST_MEMO_MS)).slice(0, FIRST_LOOKUPS);
+  for (let i = 0; i < need.length; i += 10) {
+    await Promise.all(need.slice(i, i + 10).map(async (pid) => {
+      try {
+        const profile = await env.BOOKINGS.get('hist:' + pid, 'json');
+        if (firstMemo.size >= FIRST_MEMO_MAX) firstMemo.clear();
+        firstMemo.set(pid, { at: now, info: profile ? doneInfo(profile) : null });
+      } catch (e) { /* not read: the flag stays */ }
+    }));
+  }
+  flagged.forEach((f) => {
+    const m = firstMemo.get(f.s.pid);
+    if (m && doneBefore(m.info, day.date, f.time)) delete f.s.first;
+  });
 }
 
 async function sampleBookings(date) {

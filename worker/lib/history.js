@@ -60,6 +60,32 @@ export function classTotals(rows, profile) {
   return { classes: Math.max(total, counted), hidden: Math.max(0, total - stored.size), first, known: true };
 }
 
+// "First class ever" is a flag the sync copies from G8TS's own counter ("1 st class" on a booking). That counter does not
+// count classes that were marked completed in bulk, so some members (ambassadors, staff) are flagged again and again
+// although their own history is full of completed classes. A flag is only believed when the member's history (the
+// hist:<pid> record: their newest bookings + the add-on's true first completed day) shows NO completed class before
+// that booking. A member with no history record, with nothing completed yet, or whose first completed class is this very
+// one keeps the flag; so does one we cannot tell about (an older add-on that sent no first day, and rows that stop later).
+//   profile = the hist:<pid> record (or null)
+// -> { rows: 'YYYY-MM-DD HH:MM' of their earliest completed stored row ('' = none), first: 'YYYY-MM-DD' ('' = not given) }
+export function doneInfo(profile) {
+  let rows = '';
+  ((profile && profile.bookings) || []).forEach((b) => {
+    if (!b || b.status !== 'completed' || !b.date || !b.time) return;
+    const at = b.date + ' ' + b.time;
+    if (!rows || at < rows) rows = at;
+  });
+  const first = profile && /^\d{4}-\d{2}-\d{2}$/.test(String(profile.first || '')) ? profile.first : '';
+  return { rows, first };
+}
+
+// Did they complete a class BEFORE the class on `date` at `time` ('HH:MM')? (info = doneInfo(profile), or null = no history)
+export function doneBefore(info, date, time) {
+  if (!info) return false;
+  if (info.rows && info.rows < date + ' ' + time) return true;
+  return !!info.first && info.first < date; // an older class the add-on counted but no longer sends (same day = cannot tell: believed)
+}
+
 function top(counts, min) {
   let best = null;
   Object.keys(counts).forEach((k) => { if (counts[k] >= min && (best === null || counts[k] > counts[best])) best = k; });
