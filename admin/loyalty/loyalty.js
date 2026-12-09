@@ -83,7 +83,7 @@
     h += '<p class="muted">Tap "Given" only once they have it. The free weeks or classes also have to be added for them in G8TS.' +
       (D.live ? '' : ' Also in preview, "Given" is recorded for real.') + '</p>';
     list.forEach(function (p) {
-      h += '<div class="person"><span class="name">' + esc(p.name) + '</span>' + (p.phone ? '<span class="muted">' + esc(p.phone) + '</span>' : '');
+      h += '<div class="person"><div class="who"><span class="name">' + esc(p.name) + '</span>' + infoBtn(p) + '</div>' + (p.phone ? '<span class="muted">' + esc(p.phone) + '</span>' : '');
       Object.keys(p.rewards).forEach(function (k) {
         var r = p.rewards[k], n = r.owed;
         if (!n) return;
@@ -92,6 +92,11 @@
       h += '</div>';
     });
     return h + '</section>';
+  }
+
+  // opens the student's page in the CRM (history, notes, loyalty card); the link holds only the private id
+  function infoBtn(p) {
+    return '<a class="info" href="/admin/?student=' + encodeURIComponent(p.pid) + '" aria-label="Info about ' + esc(p.name) + '" title="Student info">i</a>';
   }
 
   function message(p) {
@@ -105,7 +110,7 @@
       '<p class="muted">3 or more classes, none for 10 days, nothing booked.</p>';
     if (!list.length) return h + '<p class="muted" style="margin-top:10px">Nobody to message right now.</p></section>';
     list.forEach(function (p) {
-      h += '<div class="person"><span class="name">' + esc(p.name) + '</span>' +
+      h += '<div class="person"><div class="who"><span class="name">' + esc(p.name) + '</span>' + infoBtn(p) + '</div>' +
         '<span class="muted">Last class ' + esc(day(p.lastDay)) + ', ' + plural(p.days, 'day') + ' ago · ' + plural(p.visits, 'class', 'classes') + '</span>';
       if (p.sent) {
         h += '<div class="acts"><span class="tag sent">Sent ' + esc(day(p.sent.day)) + ' by ' + esc(p.sent.by) + '</span>' +

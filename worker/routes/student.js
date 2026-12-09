@@ -45,6 +45,7 @@ export async function onRequestGet({ request, env }) {
     source,
     hasProfile: !!profile,
     gender, // 'F', 'M' or '' when G8TS has none on file
+    name: entry && entry.name ? String(entry.name) : '', // for a page opened from a link that holds only the private id
     phone: entry ? phoneLabel(entry.phone) : '',   // as shown to the coach
     wa: entry ? whatsappNumber(entry.phone) : '',  // for a WhatsApp chat link; '' = no usable number
     lastChat: chat, // { by, day } of the last "talked to" tick, or null

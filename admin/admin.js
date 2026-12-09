@@ -142,6 +142,7 @@
       state.data = r.body;
       state.loadedAt = Date.now();
       render();
+      openLinkedStudent();
     }).catch(function (e) {
       if (id !== state.reqId) return;
       showMain();
@@ -707,10 +708,24 @@
     return new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   }
 
+  // A link like /admin/?student=<pid> (the "i" button on the loyalty page) opens that student once the page has loaded.
+  // The link holds only the private id; the name and phone come with the student's history (see renderStudent).
+  var linkedStudent = '', nameFor = '', loyaltyBackNext = false, loyaltyBack = false; // loyaltyBack: this student was opened from the loyalty page
+  function openLinkedStudent() {
+    if (!linkedStudent) return;
+    var pid = linkedStudent;
+    linkedStudent = '';
+    nameFor = pid;
+    loyaltyBackNext = true;
+    openStudent(pid, 'Student', 'search', '');
+  }
+
   // from = 'class' (the "i" button in a class's student list), 'search' (a result of the search box at the top)
   // or 'special' (a row of the celebrations list); sub = the line under the name for the last two
   function openStudent(pid, name, from, sub) {
     var fromSearch = from === 'search', fromSpecial = from === 'special';
+    loyaltyBack = loyaltyBackNext;
+    loyaltyBackNext = false;
     var c = null;
     if (fromSearch) {
       if ($('sheet').hidden) {
@@ -753,12 +768,16 @@
 
   function backButton() {
     var from = state.open && state.open.from;
-    return '<button type="button" class="back" data-back>‹ ' + (from === 'search' ? 'Back to search' : from === 'special' ? 'Back to celebrations' : 'Back to students') + '</button>';
+    return '<button type="button" class="back" data-back>‹ ' + (from === 'search' ? (loyaltyBack ? 'Back to loyalty card' : 'Back to search') : from === 'special' ? 'Back to celebrations' : 'Back to students') + '</button>';
   }
 
   function backToStudents() {
     if (!state.open) return;
-    if (state.open.from === 'search') { closeSheet(); return; } // the search results are still there underneath
+    if (state.open.from === 'search') {
+      if (loyaltyBack) { location.href = '/admin/loyalty/'; return; }
+      closeSheet(); // the search results are still there underneath
+      return;
+    }
     if (state.open.from === 'special') {
       state.open = { id: null, mode: 'special' };
       fillSpecial();
@@ -876,6 +895,11 @@
 
   function renderStudent(h) {
     var s = h.summary || {};
+    if (state.open && nameFor && state.open.pid === nameFor) { // opened from a link: now we know who it is
+      nameFor = '';
+      if (h.name) { state.open.name = h.name; $('sheetTitle').textContent = h.name; }
+      if (h.phone) { state.open.sub = h.phone; $('sheetSub').textContent = h.phone; }
+    }
     var html = backButton() + birthdayHtml(h);
 
     // gender first, then the plan(s)
@@ -1928,6 +1952,8 @@
     pendingNotice = SIGNIN_MESSAGES[signinCode] || 'Could not sign in.';
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
   }
+  var wanted = new URLSearchParams(location.search).get('student'); // (setDate below drops it from the address)
+  if (wanted && /^[A-Za-z0-9_-]{8,32}$/.test(wanted)) linkedStudent = wanted;
   var h = location.hash.replace('#', '');
   setDate(validDate(h) ? h : dohaToday(), true);
   load(false);

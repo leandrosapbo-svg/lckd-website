@@ -18,3 +18,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .big { width: 100%; min-height: 52px; margin-top: 16px; font-size: 16px; }
 .foot { margin-top: 12px; }
 .off { margin-top: 14px; }
+.who { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.who .name { flex: 1; min-width: 0; }
+.info { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel-2); color: var(--cream); font: italic 700 17px Georgia, "Times New Roman", serif; display: grid; place-items: center; padding: 0; text-decoration: none; }
+.info:active { background: var(--line); }
