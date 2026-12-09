@@ -53,6 +53,7 @@
     card: null, cardAt: 0, // the loyalty card
     tab: 'train',
     view: 'lifts',    // Train tab: 'lifts' (the exercises) or 'plan' (the 6-week programme, when there is one)
+    cat: '',          // key of the exercise category that is open ('' = the list of categories)
     lift: '',         // key of the exercise that is open
     day: '',          // the day being logged on the open exercise
     rows: 0,          // set rows asked for with "Add a set"
@@ -322,14 +323,16 @@
   /* ---------- Train ---------- */
   function cycle() { return S.home && S.home.cycle; }
 
+  // Exercises are three taps deep: the categories, then the exercises in one, then the exercise itself.
   function trainHtml() {
-    var c = cycle(), l = S.lift && liftOf(S.lift);
+    var c = cycle(), l = S.lift && liftOf(S.lift), g = S.cat && groupOf(S.cat);
     if (l) return liftHtml(l);
-    if (!c) return liftsHtml();
+    if (g) return categoryHtml(g);
+    if (!c) return categoriesHtml();
     var sw = '<div class="seg" role="group" aria-label="What to log">' +
       '<button data-view="lifts" aria-pressed="' + (S.view !== 'plan') + '">Exercises</button>' +
       '<button data-view="plan" aria-pressed="' + (S.view === 'plan') + '">6-week plan</button></div>';
-    return sw + (S.view === 'plan' ? planHtml() : liftsHtml());
+    return sw + (S.view === 'plan' ? planHtml() : categoriesHtml());
   }
 
   /* ---------- Exercises (main lifts and erg machines): any day, no programme needed ---------- */
@@ -347,6 +350,8 @@
     liftGroups().forEach(function (g) { g.lifts.forEach(function (l) { if (l.key === key) found = l; }); });
     return found;
   }
+  function groupOf(key) { return liftGroups().filter(function (g) { return g.key === key; })[0] || null; }
+  function groupOfLift(key) { return liftGroups().filter(function (g) { return g.lifts.some(function (l) { return l.key === key; }); })[0] || null; }
 
   function shortDay(d) {
     if (S.home && d === S.home.today) return 'today';
@@ -481,19 +486,30 @@
     return b ? { big: fmt(b.weight, 2), small: 'best kg' } : null;
   }
 
-  function liftsHtml() {
-    var h = '<div class="head"><h2>Exercises</h2><p>Tap one and type what you did.</p></div>';
+  // the first screen: one tile per category, so the list is short. Each tile says how many of its exercises have numbers.
+  function categoriesHtml() {
+    var h = '<div class="head"><h2>Exercises</h2><p>Pick a category, then an exercise.</p></div><div class="cats">';
+    var seen = {};
+    Object.keys(S.lifts).forEach(function (k) { var v = S.lifts[k]; if (v && (v[0] !== null || v[1] !== null)) seen[k.split('|')[0]] = 1; });
     liftGroups().forEach(function (g) {
-      h += '<div><div class="label">' + esc(g.name) + '</div><div class="lifts">';
-      g.lifts.forEach(function (l) {
-        var ses = sessionsOf(l.key), best = rowBest(l, ses), last = ses[ses.length - 1];
-        h += '<button class="liftrow" data-lift="' + esc(l.key) + '"><span class="ln"><b>' + esc(l.name) + '</b><small>' +
-          (last ? esc('Last, ' + shortDay(last.day) + ': ' + setsText(last.sets, l)) : 'Not logged yet') + '</small></span>' +
-          (best ? '<span class="best"><b>' + esc(best.big) + '</b><small>' + esc(best.small) + '</small></span>' : '<span class="chev" aria-hidden="true">&#8250;</span>') + '</button>';
-      });
-      h += '</div></div>';
+      var total = g.lifts.length, done = g.lifts.filter(function (l) { return seen[l.key]; }).length;
+      var text = !done ? total + (total === 1 ? ' exercise' : ' exercises') : done === total ? (total === 1 ? 'Logged' : 'All ' + total + ' logged') : done + ' of ' + total + ' logged';
+      h += '<button class="cat" data-cat="' + esc(g.key) + '"><b>' + esc(g.name) + '</b><small' + (done ? ' class="on"' : '') + '>' + esc(text) + '</small></button>';
     });
-    return h;
+    return h + '</div>';
+  }
+
+  // the exercises of one category
+  function categoryHtml(g) {
+    var h = '<button class="backbtn" data-act="backCats">&#8249; Categories</button>' +
+      '<div class="head"><h2>' + esc(g.name) + '</h2><p>Tap one and type what you did.</p></div><div class="lifts">';
+    g.lifts.forEach(function (l) {
+      var ses = sessionsOf(l.key), best = rowBest(l, ses), last = ses[ses.length - 1];
+      h += '<button class="liftrow" data-lift="' + esc(l.key) + '"><span class="ln"><b>' + esc(l.name) + '</b><small>' +
+        (last ? esc('Last, ' + shortDay(last.day) + ': ' + setsText(last.sets, l)) : 'Not logged yet') + '</small></span>' +
+        (best ? '<span class="best"><b>' + esc(best.big) + '</b><small>' + esc(best.small) + '</small></span>' : '<span class="chev" aria-hidden="true">&#8250;</span>') + '</button>';
+    });
+    return h + '</div>';
   }
 
   function bestHtml(ses, l) {
@@ -509,7 +525,8 @@
     var cur = ses.filter(function (s) { return s.day === day; })[0];
     var prev = ses.filter(function (s) { return s.day < day; }).pop();
     var rows = Math.min(10, Math.max(erg ? 1 : 3, S.rows, cur ? cur.maxSet : 0, prev ? prev.maxSet : 0));
-    var h = '<button class="backbtn" data-act="backLifts">&#8249; All exercises</button>' +
+    var g = groupOfLift(l.key);
+    var h = '<button class="backbtn" data-act="backLifts">&#8249; ' + esc(g ? g.name : 'Exercises') + '</button>' +
       '<div class="head"><h2>' + esc(l.name) + '</h2><p>' + esc(LOAD_HINT[l.load] || '') + '</p></div>' +
       '<div id="bestBox">' + bestHtml(ses, l) + '</div>' +
       '<div><label class="label" for="liftDay">Day</label><input class="input" id="liftDay" type="date" value="' + esc(day) + '" max="' + esc(S.home.today) + '" min="' + esc(addDays(S.home.today, -365)) + '"></div>' +
@@ -586,13 +603,26 @@
     return h + '</details></div>';
   }
 
-  function openLift(key) {
-    S.lift = key; S.rows = 0; S.day = S.home.today;
-    try { history.pushState({ lift: key }, ''); } catch (e) { /* the back button on the page still works */ }
+  // Each step in gets a history entry, so the phone's back button goes one step out: exercise, category, categories.
+  function openCat(key) {
+    S.cat = key;
+    try { history.pushState({ cat: key }, ''); } catch (e) { /* the back button on the page still works */ }
     renderTab();
   }
-  function closeLift() { S.lift = ''; renderTab(); }
-  window.addEventListener('popstate', function () { if (S.home && S.lift) closeLift(); });
+  function closeCat() { S.cat = ''; renderTab(); }
+  function openLift(key) {
+    var g = groupOfLift(key);
+    S.lift = key; S.cat = g ? g.key : S.cat; S.rows = 0; S.day = S.home.today;
+    try { history.pushState({ cat: S.cat, lift: key }, ''); } catch (e) { /* the back button on the page still works */ }
+    renderTab();
+  }
+  function closeLift() { var g = S.lift && groupOfLift(S.lift); S.lift = ''; if (g) S.cat = g.key; renderTab(); }
+  // The phone's back button goes one step out, whatever entry of the history it lands on: the entries left behind by
+  // leaving through another tab are old, so what the screen shows never comes from the entry itself.
+  window.addEventListener('popstate', function () {
+    if (!S.home || S.tab !== 'train') return;
+    if (S.lift) closeLift(); else if (S.cat) closeCat();
+  });
 
   /* ---------- the 6-week plan ---------- */
 
@@ -708,7 +738,7 @@
     });
     var plan = planProgressHtml();
     var h = '<div class="head"><h2>Your progress</h2><p>The best set of each session</p></div>';
-    if (!lifts && !plan) return h + '<div class="empty"><b>Log your first exercise</b>Go to Train, tap one and type what you did.</div>';
+    if (!lifts && !plan) return h + '<div class="empty"><b>Log your first exercise</b>Go to Train, pick a category, tap an exercise and type what you did.</div>';
     if (lifts) h += '<div class="stats"><div class="stat"><b>' + Object.keys(days).length + '</b><span>days logged</span></div><div class="stat"><b>' + sets + '</b><span>sets logged</span></div><div class="stat"><b>' + lifts + '</b><span>exercises</span></div></div>' + cards;
     return h + plan;
   }
@@ -1006,16 +1036,17 @@
 
   function signOut() {
     flush();
-    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; S.week = null; S.card = null; S.lift = ''; S.tab = 'train'; closeSheet(); renderSignIn(); });
+    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; S.week = null; S.card = null; S.lift = ''; S.cat = ''; S.tab = 'train'; closeSheet(); renderSignIn(); });
   }
 
   /* ---------- events ---------- */
   app.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-step],[data-act],[data-tab],[data-view],[data-lift],[data-week],[data-wo],[data-goal],[data-del]');
+    var t = e.target.closest('[data-step],[data-act],[data-tab],[data-view],[data-cat],[data-lift],[data-week],[data-wo],[data-goal],[data-del]');
     if (!t) return;
     if (t.hasAttribute('data-step')) { onStep(t); return; }
-    if (t.hasAttribute('data-tab')) { S.tab = t.getAttribute('data-tab'); S.draft = null; S.lift = ''; renderTab(); return; }
+    if (t.hasAttribute('data-tab')) { S.tab = t.getAttribute('data-tab'); S.draft = null; S.lift = ''; S.cat = ''; renderTab(); return; }
     if (t.hasAttribute('data-view')) { S.view = t.getAttribute('data-view'); renderTab(); return; }
+    if (t.hasAttribute('data-cat')) { openCat(t.getAttribute('data-cat')); return; }
     if (t.hasAttribute('data-lift')) { openLift(t.getAttribute('data-lift')); return; }
     if (t.hasAttribute('data-week')) { S.wk = +t.getAttribute('data-week'); S.wo = ''; renderTab(); return; }
     if (t.hasAttribute('data-wo')) { S.wo = t.getAttribute('data-wo'); renderTab(); return; }
@@ -1031,7 +1062,9 @@
     if (act === 'reload') { boot(); }
     else if (act === 'signout') signOut();
     else if (act === 'account') accountSheet();
-    else if (act === 'backLifts') { if (history.state && history.state.lift) history.back(); else closeLift(); }
+    // go back in the history when its latest entry is this screen's own (the popstate above then closes it); else just close
+    else if (act === 'backLifts') { if (history.state && history.state.lift === S.lift) history.back(); else closeLift(); }
+    else if (act === 'backCats') { if (history.state && !history.state.lift && history.state.cat === S.cat) history.back(); else closeCat(); }
     else if (act === 'addSet') { S.rows = +t.getAttribute('data-rows') + 1; renderTab(true); }
     else if (act === 'typeScan') { S.draft = { fromPhoto: false, fields: { date: S.home.today }, warnings: [] }; renderTab(); }
     else if (act === 'cancelScan') { S.draft = null; renderTab(); }

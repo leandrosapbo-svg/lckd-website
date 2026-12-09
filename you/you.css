@@ -134,6 +134,12 @@ h1, h2, h3, p { margin: 0; }
 .seg button { min-height: 40px; border: 0; border-radius: 10px; background: none; color: var(--dim); font-weight: 600; font-size: 14px; }
 .seg button[aria-pressed="true"] { background: var(--cream); color: var(--black); }
 .lifts { display: grid; gap: 8px; }
+/* the first screen of Train: one tile per category */
+.cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cat { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 10px; min-height: 96px; padding: 14px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+.cat b { font-size: 17px; line-height: 1.2; }
+.cat small { color: var(--dim); font-size: 13px; }
+.cat small.on { color: var(--teal); font-weight: 600; }
 .liftrow { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; min-height: 64px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
 .liftrow .ln { min-width: 0; }
 .liftrow .ln b { display: block; font-size: 16px; line-height: 1.25; }
