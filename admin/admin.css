@@ -252,6 +252,9 @@ input[type=text], input[type=password] {
 .cls-kind { font-size: 15px; color: var(--dim); display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cls-count { font-size: 15px; color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; }
 .cls-count b { font-size: 24px; color: var(--cream); }
+.cls-coach { font-size: 15px; color: var(--dim); margin: -4px 0 12px; overflow-wrap: anywhere; }
+.cls-coach b { font-weight: 600; color: var(--cream); }
+.cls.past .cls-coach { opacity: 0.5; }
 .gbar i.f { background: var(--cream); }
 .zone.full .gbar i.f { background: var(--bad); }
 

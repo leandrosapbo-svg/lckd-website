@@ -348,6 +348,7 @@
         '<div class="cls-top"><span class="cls-time">' + esc(c.time) + '</span>' +
         '<span class="cls-kind">' + esc(c.kind) + ' ' + tag + '</span>' +
         '<span class="cls-count"><b>' + total + '</b> / ' + cap + '</span></div>' +
+        coachLine(c) +
         '<div class="zones">' + zhtml + '</div>' +
         typeGrid(s.types) +
         '<div class="acts">' +
@@ -381,6 +382,25 @@
     }
   }
 
+  /* ---------- Coaches (from G8TS: the class's Trainer / Extra trainers; nothing is shown when none is named) ---------- */
+  // First names on the card (full names when two coaches of one class share a first name, and in the hover text)
+  function coachInfo(c) {
+    var full = (c && c.coaches) || [];
+    var first = full.map(function (n) { return String(n).trim().split(/\s+/)[0]; });
+    var clash = first.some(function (n, i) { return first.indexOf(n) !== i; });
+    return { full: full, short: clash ? full : first };
+  }
+  function coachText(c) {
+    var k = coachInfo(c);
+    // (a non-breaking space keeps "Coaches" together with the first name when the line wraps on a narrow phone)
+    return k.full.length ? (k.full.length > 1 ? 'Coaches' : 'Coach') + ' ' + k.short.join(', ') : '';
+  }
+  function coachLine(c) {
+    var k = coachInfo(c);
+    if (!k.full.length) return '';
+    return '<div class="cls-coach" title="' + esc(k.full.join(', ')) + '">' + (k.full.length > 1 ? 'Coaches' : 'Coach') + ' <b>' + esc(k.short.join(', ')) + '</b></div>';
+  }
+
   /* ---------- Popup ---------- */
   function findClass(id) {
     var list = (state.data && state.data.classes) || [];
@@ -393,7 +413,7 @@
     var d = state.data, cap = d.capacity, s = stats(c, d.zones), total = s.total, left = cap - total;
     var ladies = c.kind === 'Ladies only' && s.men === 0;
     $('sheetTitle').textContent = c.time + ' · ' + c.kind;
-    $('sheetSub').textContent = labelFor(d.date) + ' · ' + (left > 0 ? left + ' spots left' : 'Full');
+    $('sheetSub').textContent = labelFor(d.date) + ' · ' + (left > 0 ? left + ' spots left' : 'Full') + (coachText(c) ? ' · ' + coachText(c) : '');
     $('sheetKind').textContent = mode === 'students' ? 'Students' : 'Class details';
     $('sheetClose').setAttribute('aria-label', 'Close');
 

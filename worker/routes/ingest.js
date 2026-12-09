@@ -73,7 +73,14 @@ function cleanClass(c) {
     const ab = Number.isInteger(p.ab) && p.ab >= 1 && p.ab <= 999 ? p.ab : undefined;
     students.push({ name, pin: cleanPin(p.pin), zone, spot, type, gender, status, first: p.first === true ? true : undefined, bd, cn, te, nc, ab });
   }
-  return { id: str(c.id, 40) || null, time, kind: c.kind, name: str(c.name, 120), students };
+  // coaches = who coaches the class (names from G8TS "Trainer" / "Extra trainers"; the generic "LCKD Trainer" account is not a coach).
+  // The key is left out when nobody is named, so a class without coaches looks exactly as it did before this was added.
+  const coaches = [];
+  for (const n of Array.isArray(c.coaches) ? c.coaches.slice(0, 6) : []) {
+    const t = str(n, 60);
+    if (t && !/^lckd\s+trainer$/i.test(t) && !coaches.includes(t)) coaches.push(t);
+  }
+  return { id: str(c.id, 40) || null, time, kind: c.kind, name: str(c.name, 120), ...(coaches.length ? { coaches } : {}), students };
 }
 
 function cleanHistory(h) {

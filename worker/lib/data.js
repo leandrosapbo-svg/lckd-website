@@ -90,6 +90,7 @@ export function addDays(date, n) {
   return d.toISOString().slice(0, 10);
 }
 
+const SAMPLE_COACHES = ['Thiago Oliveira', 'Veronica Davila', 'Jaque Meira', 'Allan Cardoso de Carvalho', 'Florencia Segria', 'Rafaela Ruiz'];
 function seeded(str) {
   let h = 1779033703 ^ str.length;
   for (let i = 0; i < str.length; i++) {
@@ -288,7 +289,12 @@ async function sampleBookings(date) {
       });
     }
     students.sort((a, b) => ZONES.findIndex((z) => z.key === a.zone) - ZONES.findIndex((z) => z.key === b.zone) || a.spot - b.spot);
-    return { id: date + 'T' + s.time + (s.kind === 'Ladies only' ? 'L' : 'M'), time: s.time, kind: s.kind, name: CLASS_NAME[dow], students };
+    // made-up coaches (own random stream again): one or two of the studio's coach names, a few classes with nobody named
+    const cr = seeded('coach:' + date + s.time + s.kind);
+    const pool = SAMPLE_COACHES.slice();
+    const coaches = [];
+    for (let n = cr() < 0.12 ? 0 : (cr() < 0.5 ? 1 : 2); n > 0; n--) coaches.push(pool.splice(Math.floor(cr() * pool.length), 1)[0]);
+    return { id: date + 'T' + s.time + (s.kind === 'Ladies only' ? 'L' : 'M'), time: s.time, kind: s.kind, name: CLASS_NAME[dow], ...(coaches.length ? { coaches } : {}), students };
   });
 
   const now = new Date().toISOString();
