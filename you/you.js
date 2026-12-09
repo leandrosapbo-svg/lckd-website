@@ -49,7 +49,7 @@
     opts: { google: false, email: false },
     me: null,
     home: null,
-    week: null, weekAt: 0,
+    week: null, weekAt: 0, weekReq: 0,   // weekReq: id of the /api/you/week request in flight (0 = none)
     card: null, cardAt: 0, // the loyalty card
     tab: 'train',
     view: 'lifts',    // Train tab: 'lifts' (the exercises) or 'plan' (the 6-week programme, when there is one)
@@ -57,6 +57,7 @@
     lift: '',         // key of the exercise that is open
     day: '',          // the day being logged on the open exercise
     rows: 0,          // set rows asked for with "Add a set"
+    pview: 'badges',  // Progress tab: 'badges' (their achievements) or 'exercises' (the weights they logged)
     lifts: {},        // 'exercise|day|set' -> [weight|null, reps|null], on an erg machine [seconds|null, meters|null]
     wk: 0,            // week shown on the 6-week plan
     wo: '',           // workout key shown on the 6-week plan
@@ -196,6 +197,7 @@
       if (r.status === 403) { S.me = { status: r.data.status || 'pin' }; route(); return; }
       if (!r.ok) { renderMessage('Something went wrong', 'Please try again in a minute.', true); return; }
       S.home = r.data;
+      S.week = null; S.weekAt = 0; S.weekReq = 0; // classes and badges are fetched again, never left over from another sign-in (nor an answer still on its way)
       S.logs = {};
       (r.data.logs || []).forEach(function (l) { S.logs[l[0] + '|' + l[1] + '|' + l[2] + '|' + l[3]] = [l[4], l[5]]; });
       S.lifts = {};
@@ -315,7 +317,7 @@
     else if (S.tab === 'rewards') html = rewardsHtml();
     else html = bodyHtml();
     page.innerHTML = html;
-    if (S.tab === 'week') ensureWeek();
+    if (S.tab === 'week' || (S.tab === 'progress' && S.pview === 'badges')) ensureWeek();
     if (S.tab === 'rewards') ensureCard();
     if (!stay) window.scrollTo(0, 0);
   }
@@ -727,6 +729,40 @@
 
   /* ---------- Progress ---------- */
   function progressHtml() {
+    var badges = S.pview === 'badges';
+    return '<div class="seg" role="group" aria-label="What to see">' +
+      '<button data-pview="badges" aria-pressed="' + badges + '">Achievements</button>' +
+      '<button data-pview="exercises" aria-pressed="' + !badges + '">Exercises</button></div>' +
+      (badges ? badgesHtml() : exerciseProgressHtml());
+  }
+
+  // badges from the classes they attended (the same ones the coaches see), and how far the next class badge is
+  function badgesHtml() {
+    var h = '<div class="head"><h2>Your achievements</h2><p>Badges from your classes at LCKD</p></div>';
+    var wk = S.week;
+    if (!wk || (wk.error && S.weekReq)) return h + '<div class="skel"></div><div class="skel"></div>';
+    if (wk.error) return h + '<p class="empty">We could not load your achievements. Try again later.</p>';
+    var list = wk.achievements || [], n = wk.classes || 0, next = wk.next;
+    h += '<div class="ach-sum"><div class="ach-count"><b>' + n + '</b><span>' + (n === 1 ? 'class' : 'classes') + ' attended</span></div>';
+    if (next) {
+      h += '<div class="ach-meter" aria-hidden="true"><i style="width:' + Math.round(n / next.n * 100) + '%"></i></div>' +
+        '<p><span aria-hidden="true">' + esc(next.icon) + '</span> <b>' + next.togo + ' more ' + (next.togo === 1 ? 'class' : 'classes') + '</b> for your ' + esc(next.title) + ' badge</p>';
+    } else h += '<p><b>You have every class badge.</b></p>';
+    h += '</div>';
+    if (list.length) {
+      h += '<ul class="ach-grid">';
+      list.forEach(function (a) {
+        h += '<li class="ach' + (a.fresh ? ' fresh' : '') + '"><span class="ach-icon" aria-hidden="true">' + esc(a.icon) + '</span><b>' + esc(a.title) + '</b>' +
+          '<span class="ach-text">' + esc(a.text) + '</span>' + (a.date ? '<small>' + esc(dayLabel(a.date)) + '</small>' : '') + (a.fresh ? '<em>New</em>' : '') + '</li>';
+      });
+      h += '</ul>';
+    }
+    h += '<p class="legend">' + (wk.since ? 'We only have your classes since ' + esc(dayLabel(wk.since)) + ', so older ones may not be counted yet.' : 'A class you have just finished can take a while to show here.') + '</p>';
+    if (!list.length) h += '<a class="btn" href="/schedule/">See the class schedule</a>';
+    return h;
+  }
+
+  function exerciseProgressHtml() {
     var days = {}, sets = 0, lifts = 0, cards = '';
     liftGroups().forEach(function (g) {
       g.lifts.forEach(function (l) {
@@ -797,12 +833,27 @@
   function goals() { return (S.home && S.home.goals) || []; }
   function goalOf(key) { return goals().filter(function (g) { return g.key === key; })[0] || null; }
 
+  // this week's classes and the badges come in one answer, shown on This week and on Progress > Achievements
+  var weekSeq = 0;
   function ensureWeek() {
-    if (S.week && Date.now() - S.weekAt < 60000) return;
-    api('GET', '/api/you/week').then(function (r) {
-      if (!r.ok) { S.week = { error: true }; } else { S.week = r.data; S.weekAt = Date.now(); }
-      if (S.tab === 'week') { var p = $('#page'); if (p) p.innerHTML = weekHtml(); }
-    }).catch(function () { S.week = { error: true }; if (S.tab === 'week') { var p = $('#page'); if (p) p.innerHTML = weekHtml(); } });
+    if (S.week && !S.week.error && Date.now() - S.weekAt < 60000) return;
+    if (S.weekReq) return; // one request at a time
+    var id = ++weekSeq;
+    S.weekReq = id;
+    if (S.week && S.week.error) showWeek(); // trying again: the loading bars replace the error line
+    function land(data) {
+      if (S.weekReq !== id) return; // signed out, or another member signed in, since this was asked: the answer is not theirs
+      S.weekReq = 0;
+      if (data) { S.week = data; S.weekAt = Date.now(); }
+      else if (!S.week || S.week.error) { S.week = { error: true }; S.weekAt = 0; } // a failed refresh keeps the numbers already on screen
+      showWeek();
+    }
+    api('GET', '/api/you/week').then(function (r) { land(r.ok ? r.data : null); }).catch(function () { land(null); });
+  }
+  function showWeek() {
+    var p = $('#page'); if (!p) return;
+    if (S.tab === 'week') p.innerHTML = weekHtml();
+    else if (S.tab === 'progress' && S.pview === 'badges') p.innerHTML = progressHtml();
   }
 
   var ZONES = [['S', 'Strength', 'zS'], ['C', 'Cardio', 'zC'], ['H', 'Hybrid', 'zH']];
@@ -819,7 +870,7 @@
     goals().forEach(function (x) { h += '<button class="goalbtn" data-goal="' + esc(x.key) + '" aria-pressed="' + (S.home.goal === x.key) + '">' + esc(x.label) + '</button>'; });
     h += '</div></div>';
     var wk = S.week;
-    if (!wk) return h + '<div class="skel"></div>';
+    if (!wk || (wk.error && S.weekReq)) return h + '<div class="skel"></div>';
     if (wk.error) return h + '<p class="empty">We could not load your classes. Pull down to try again later.</p>';
     h += '<div class="mix"><div class="label">' + (g ? 'Ideal weekly plan for your goal' : 'Your classes so far') + '</div>';
     ZONES.forEach(function (z) {
@@ -1036,16 +1087,17 @@
 
   function signOut() {
     flush();
-    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; S.week = null; S.card = null; S.lift = ''; S.cat = ''; S.tab = 'train'; closeSheet(); renderSignIn(); });
+    api('POST', '/api/you/logout', {}).then(function () { S.me = null; S.home = null; S.week = null; S.weekReq = 0; S.card = null; S.lift = ''; S.cat = ''; S.tab = 'train'; closeSheet(); renderSignIn(); });
   }
 
   /* ---------- events ---------- */
   app.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-step],[data-act],[data-tab],[data-view],[data-cat],[data-lift],[data-week],[data-wo],[data-goal],[data-del]');
+    var t = e.target.closest('[data-step],[data-act],[data-tab],[data-view],[data-pview],[data-cat],[data-lift],[data-week],[data-wo],[data-goal],[data-del]');
     if (!t) return;
     if (t.hasAttribute('data-step')) { onStep(t); return; }
     if (t.hasAttribute('data-tab')) { S.tab = t.getAttribute('data-tab'); S.draft = null; S.lift = ''; S.cat = ''; renderTab(); return; }
     if (t.hasAttribute('data-view')) { S.view = t.getAttribute('data-view'); renderTab(); return; }
+    if (t.hasAttribute('data-pview')) { S.pview = t.getAttribute('data-pview'); renderTab(); return; }
     if (t.hasAttribute('data-cat')) { openCat(t.getAttribute('data-cat')); return; }
     if (t.hasAttribute('data-lift')) { openLift(t.getAttribute('data-lift')); return; }
     if (t.hasAttribute('data-week')) { S.wk = +t.getAttribute('data-week'); S.wo = ''; renderTab(); return; }

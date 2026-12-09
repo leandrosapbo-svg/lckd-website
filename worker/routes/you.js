@@ -9,7 +9,7 @@
 //   POST /api/you/link                    "yes, that is me" on the confirm screen
 //   POST /api/you/request                 { pin, name }      no email match: ask the coaches to approve
 //   GET  /api/you/home                    the main lifts, the programme, their logs, their scans, their goal
-//   GET  /api/you/week                    this week's classes by zone (Strength / Cardio / Hybrid)
+//   GET  /api/you/week                    this week's classes by zone (Strength / Cardio / Hybrid) and their achievements
 //   GET  /api/you/card                    their loyalty card: {active:false} for everyone while TRACK_SHOWS_LOYALTY is false (below)
 //   POST /api/you/lift                    { entries: [{ lift, day, set, weight, reps }] }   a main lift, any day
 //   POST /api/you/log                     { entries: [{ week, w, e, set, weight, reps }] }  the 6-week programme
@@ -33,6 +33,7 @@ import {
 } from '../lib/you.js';
 import { loadDirectory, directoryEntry } from '../lib/directory.js';
 import { loadStudent } from '../lib/studentdata.js';
+import { achievementsFor, nextMilestone } from '../lib/achievements.js';
 import { dohaToday } from '../lib/data.js';
 import {
   parsePlan, cycleClock, currentCycle, logsFor, saveLogs, scansFor, setGoal, getMember, touchMember, weekMix, DEFAULT_GOALS,
@@ -266,13 +267,32 @@ async function home(c) {
   });
 }
 
+const HIST_CAP = 60; // the sync add-on keeps only each member's newest 60 bookings (every status), so a history this long is cut off
+
+// Their badges: the same ones the coaches see on the student sheet (lib/achievements.js), worked out from the history
+// that is read for the week anyway, so they cost no extra lookups.
+function badges(s, today) {
+  const classes = s.rows.filter((r) => r && r.status === 'completed' && r.date).length;
+  const stored = s.profile && Array.isArray(s.profile.bookings) ? s.profile.bookings : [];
+  let since = null; // set when older classes may be missing, so the page says so instead of showing a total with confidence
+  if (!s.profile) since = s.saved.map((r) => r.date).filter((d) => d <= today).sort()[0] || null; // only the days we saved ourselves
+  else if (stored.length >= HIST_CAP) since = stored.map((r) => r && r.date).filter(Boolean).sort()[0] || null;
+  return {
+    classes,
+    next: nextMilestone(classes),
+    achievements: achievementsFor(s.rows, s.profile && s.profile.plan, today)
+      .map((a) => (a.key === 'm1' ? { ...a, text: 'First class done' } : a)), // the shared wording speaks about "their" class
+    since,
+  };
+}
+
 async function week(c) {
   const m = await member(c);
   if (m.res) return m.res;
   const today = dohaToday();
   const s = await loadStudent(c.env, m.pid, today);
   const mix = weekMix(s.rows, today);
-  return json({ from: mix.from, to: mix.to, done: mix.done, booked: mix.booked });
+  return json({ from: mix.from, to: mix.to, done: mix.done, booked: mix.booked, ...badges(s, today) });
 }
 
 // Their own loyalty card. Coach names stay on the coaches' side.
