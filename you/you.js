@@ -57,7 +57,7 @@
     lift: '',         // key of the exercise that is open
     day: '',          // the day being logged on the open exercise
     rows: 0,          // set rows asked for with "Add a set"
-    pview: 'badges',  // Progress tab: 'badges' (their achievements) or 'exercises' (the weights they logged)
+    pview: 'exercises', // Progress tab: 'exercises' (the weights they logged, shown first) or 'badges' (their achievements)
     lifts: {},        // 'exercise|day|set' -> [weight|null, reps|null], on an erg machine [seconds|null, meters|null]
     wk: 0,            // week shown on the 6-week plan
     wo: '',           // workout key shown on the 6-week plan
@@ -317,7 +317,8 @@
     else if (S.tab === 'rewards') html = rewardsHtml();
     else html = bodyHtml();
     page.innerHTML = html;
-    if (S.tab === 'week' || (S.tab === 'progress' && S.pview === 'badges')) ensureWeek();
+    // the Progress tab opens on Exercises now, so its achievements are fetched ahead and are ready when that button is tapped
+    if (S.tab === 'week' || S.tab === 'progress') ensureWeek();
     if (S.tab === 'rewards') ensureCard();
     if (!stay) window.scrollTo(0, 0);
   }
@@ -731,8 +732,8 @@
   function progressHtml() {
     var badges = S.pview === 'badges';
     return '<div class="seg" role="group" aria-label="What to see">' +
-      '<button data-pview="badges" aria-pressed="' + badges + '">Achievements</button>' +
-      '<button data-pview="exercises" aria-pressed="' + !badges + '">Exercises</button></div>' +
+      '<button data-pview="exercises" aria-pressed="' + !badges + '">Exercises</button>' +
+      '<button data-pview="badges" aria-pressed="' + badges + '">Achievements</button></div>' +
       (badges ? badgesHtml() : exerciseProgressHtml());
   }
 
