@@ -10,7 +10,7 @@
 //   POST /api/you/request                 { pin, name }      no email match: ask the coaches to approve
 //   GET  /api/you/home                    the main lifts, the programme, their logs, their scans, their goal
 //   GET  /api/you/week                    this week's classes by zone (Strength / Cardio / Hybrid)
-//   GET  /api/you/card                    their loyalty card (until it is live: only for the owner's email)
+//   GET  /api/you/card                    their loyalty card: {active:false} for everyone while TRACK_SHOWS_LOYALTY is false (below)
 //   POST /api/you/lift                    { entries: [{ lift, day, set, weight, reps }] }   a main lift, any day
 //   POST /api/you/log                     { entries: [{ week, w, e, set, weight, reps }] }  the 6-week programme
 //   POST /api/you/goal                    { goal }
@@ -208,9 +208,12 @@ async function member({ request, env }) {
   return { pid: r.pid, who };
 }
 
-// Who gets the loyalty card: every member once the owner has gone live. Until then only the member account that signed in
-// with the owner's email (OWNER_EMAIL), so the owner can see what members will see.
+// The loyalty card is a coaches' tool for now: nothing about it shows in LCKD Track, not even to the owner. To show it to
+// members later, set TRACK_SHOWS_LOYALTY to true (then they get it once the owner has gone live; before that only the member
+// account that signed in with the owner's email, OWNER_EMAIL, sees it as a preview).
+const TRACK_SHOWS_LOYALTY = false;
 async function loyaltyFor(env, who) {
+  if (!TRACK_SHOWS_LOYALTY) return { show: false, st: null };
   const st = await getLive(env);
   if (st.live) return { show: true, st };
   const owner = env.OWNER_EMAIL ? await makeEmailHash(env, env.OWNER_EMAIL) : '';

@@ -63,16 +63,16 @@
   function statusHtml() {
     var h = '<section class="card">';
     if (D.live) {
-      h += '<div class="status"><span class="tag active">Live</span><span>Coaches and members can see it</span></div>' +
+      h += '<div class="status"><span class="tag active">Live</span><span>Coaches can see it. Members do not: it is not in LCKD Track.</span></div>' +
         '<p class="muted" style="margin-top:6px">Double stamps count since <b>' + esc(day(D.liveDay)) + ', ' + esc(D.liveTime) + '</b>.</p>';
     } else {
       h += '<div class="status"><span class="tag draft">Preview</span><span><b>Only you can see this</b></span></div>' +
-        '<p class="muted" style="margin-top:6px">Coaches and members see nothing yet. Classes attended and memberships bought before today already count. ' +
+        '<p class="muted" style="margin-top:6px">Coaches see nothing yet. Classes attended and memberships bought before today already count. ' +
         (D.liveDay ? 'It was live before, so double stamps still count from ' + esc(day(D.liveDay)) + '.' : 'Double stamps start when you go live.') + '</p>';
     }
     h += countedHtml();
     if (!D.canWrite) h += '<p class="warnbox" style="margin-top:12px">You are signed in with the shared password. Sign in with Google in the CRM to record rewards and messages.</p>';
-    if (!D.live && D.isOwner) h += '<button type="button" class="btn primary big" data-golive>Go live for coaches and members</button>';
+    if (!D.live && D.isOwner) h += '<button type="button" class="btn primary big" data-golive>Go live for coaches</button>';
     return h + '</section>';
   }
 
@@ -148,7 +148,7 @@
 
   function howHtml() {
     var h = '<section class="card"><details><summary>How the card works</summary>' + rulesHtml();
-    if (D.isOwner && D.live) h += '<p class="muted off">You can hide it again at any time. Nothing earned or handed out is lost.</p><button type="button" class="btn bad" style="margin-top:8px" data-hide>Hide from coaches and members</button>';
+    if (D.isOwner && D.live) h += '<p class="muted off">You can hide it again at any time. Nothing earned or handed out is lost.</p><button type="button" class="btn bad" style="margin-top:8px" data-hide>Hide from coaches</button>';
     return h + '</details></section>';
   }
 
@@ -176,9 +176,9 @@
     var t = e.target.closest ? e.target.closest('[data-golive],[data-hide],[data-give],[data-note],[data-undo]') : null;
     if (!t || !D) return;
     if (t.hasAttribute('data-golive')) {
-      if (confirm('Go live now? Coaches will see the loyalty card in the CRM, members get a Rewards tab in LCKD Track, and double stamps start counting.')) send({ action: 'golive' });
+      if (confirm('Go live now? Coaches will see the loyalty card in the CRM, and double stamps start counting. Members will not see anything: it is not in LCKD Track.')) send({ action: 'golive' });
     } else if (t.hasAttribute('data-hide')) {
-      if (confirm('Hide the loyalty card from coaches and members? Only you will see it.')) send({ action: 'hide' });
+      if (confirm('Hide the loyalty card from coaches? Only you will see it.')) send({ action: 'hide' });
     } else if (t.hasAttribute('data-give')) {
       var reward = t.getAttribute('data-give'), pid = t.getAttribute('data-pid');
       if (confirm(REWARD[reward] + ': mark as given to ' + nameOf(pid) + '?')) send({ action: 'give', pid: pid, reward: reward });

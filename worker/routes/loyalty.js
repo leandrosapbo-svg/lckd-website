@@ -4,7 +4,7 @@
 //   POST /api/admin/loyalty           { action: 'give', pid, reward: 'shake'|'pt'|'class'|'month' }   a reward was handed out
 //                                     { action: 'note', pid }          the "we saved your spot" message was sent
 //                                     { action: 'undo', id }           takes one of those back (who recorded it, or the owner)
-//                                     { action: 'golive' }             owner only: show it to coaches and members
+//                                     { action: 'golive' }             owner only: show it to coaches (never to members: LCKD Track shows nothing, see routes/you.js)
 //                                     { action: 'hide' }               owner only: back to only the owner
 // Until it is live only the owner (Google sign-in) gets anything from here; everyone else is told it is not active.
 // Once live, any signed-in person may look; recording needs a Google sign-in, so it is saved under a name.

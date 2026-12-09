@@ -2,9 +2,9 @@
 //
 //   Every class attended and every paid membership counts, also those from before the card existed (the sync add-on reads
 //   the past classes too).
-//   Who sees it: until the owner presses "Go live" (admin > Loyalty) ONLY THE OWNER does: the staff page for the owner's
-//   Google sign-in, and the Rewards tab in LCKD Track for the member account with the owner's email. The owner can hide it
-//   again; nothing earned or handed out is lost.
+//   Who sees it: until the owner presses "Go live" (admin > Loyalty) ONLY THE OWNER does (the staff pages, Google sign-in);
+//   after that every signed-in coach does. Members never see it: LCKD Track shows nothing while TRACK_SHOWS_LOYALTY in
+//   routes/you.js is false. The owner can hide it again; nothing earned or handed out is lost.
 //
 //   Visit card      one stamp per class attended (two in a double-stamp class).  5 = free protein shake, 10 = free PT session.
 //   Membership card  one stamp per PAID membership month (a 3-month plan = 3).    6 = 10 free classes to give to friends,
@@ -200,7 +200,7 @@ export async function ensureDoubles(env, today = dohaToday()) {
 
 const whoName = (r) => r.by_name || String(r.by_email || '').split('@')[0];
 
-// -> { live, since, day, time, by }. live = coaches and members see it (the owner always does). since = 'YYYY-MM-DD HH:MM'
+// -> { live, since, day, time, by }. live = coaches see it (the owner always does; members never do, LCKD Track shows nothing). since = 'YYYY-MM-DD HH:MM'
 // (Doha) it first went live, which is when the double stamps started; null if it never has.
 export async function getLive(env) {
   await ensureSchema(env);
@@ -210,7 +210,7 @@ export async function getLive(env) {
   return { live: !r.hidden_at, since, day: since.slice(0, 10), time: since.slice(11), by: whoName(r) };
 }
 
-// Shows the card to coaches and members. The first time also starts the double stamps.
+// Shows the card to coaches. The first time also starts the double stamps.
 export async function goLive(env, { byEmail, byName }, now = new Date()) {
   await ensureSchema(env);
   await env.DB.prepare('INSERT INTO loy_live (id, first_at, by_email, by_name) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET hidden_at = NULL')
