@@ -47,17 +47,34 @@ export function mergeRows(profileRows, savedRows) {
 //   profile the hist:<pid> record, or null
 // -> { classes, hidden, first, known }
 //    classes  completed classes: the larger of the true total and the rows we hold
-//    hidden   completed classes older than every row we hold (their dates are not known, except the very first)
+//    hidden   completed classes older than every row we hold, merged rows included (their dates are not known, except
+//             the very first). The n-th class overall is then the (n - hidden)-th completed row of the merged rows.
 //    first    day of the first completed class when the add-on told us (only given for a cut history), else null
 //    known    true when the add-on gave a total, so the count is the member's whole history
 export function classTotals(rows, profile) {
   const counted = (rows || []).filter((r) => r && r.status === 'completed' && r.date).length;
   const total = profile && Number.isInteger(profile.total) && profile.total >= 0 ? profile.total : null;
   if (total === null) return { classes: counted, hidden: 0, first: null, known: false };
-  const stored = new Set();
-  ((profile && profile.bookings) || []).forEach((b) => { if (b && b.status === 'completed') stored.add(b.date + '|' + b.time); });
+  // The profile's total counts everything up to the day it was read, and the profile itself holds only the newest rows.
+  // Completed classes older than ALL of its rows are the cut-off ones, but our own daily snapshots may still hold some
+  // of those (they reach back before the profile's oldest row once they have piled up for weeks): those are known, not
+  // hidden, and are part of `rows` already. Counting only the profile's own rows would take them off twice.
+  const held = new Set(); // completed slots the profile holds
+  let oldest = '';        // its oldest row, any status: 'YYYY-MM-DD HH:MM' ('' = it holds no row)
+  ((profile && profile.bookings) || []).forEach((b) => {
+    if (!b || !b.date || !b.time) return;
+    const at = b.date + ' ' + b.time;
+    if (!oldest || at < oldest) oldest = at;
+    if (b.status === 'completed') held.add(at);
+  });
+  const older = new Set(); // completed slots of the merged rows from before the profile's oldest row
+  (rows || []).forEach((r) => {
+    if (!r || r.status !== 'completed' || !r.date || !r.time) return;
+    const at = r.date + ' ' + r.time;
+    if (!oldest || at < oldest) older.add(at);
+  });
   const first = /^\d{4}-\d{2}-\d{2}$/.test(String(profile.first || '')) ? profile.first : null;
-  return { classes: Math.max(total, counted), hidden: Math.max(0, total - stored.size), first, known: true };
+  return { classes: Math.max(total, counted), hidden: Math.max(0, total - held.size - older.size), first, known: true };
 }
 
 // "First class ever" is a flag the sync copies from G8TS's own counter ("1 st class" on a booking). That counter does not

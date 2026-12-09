@@ -244,5 +244,7 @@ export async function onRequest({ request, env }) {
     } catch (e) { loyalty = false; }
   }
 
-  return json({ ok: true, saved, same, histories: savedHistories, historiesSame: sameHistories, people: savedPeople, loyalty, unknownPlans, updated: now }, 200, cors);
+  // totals: true tells the sync add-on this website keeps a history's total and first day. An older website would drop
+  // them without a word, and the add-on must not mark such an upload as done (it would never send them again).
+  return json({ ok: true, totals: true, saved, same, histories: savedHistories, historiesSame: sameHistories, people: savedPeople, loyalty, unknownPlans, updated: now }, 200, cors);
 }
