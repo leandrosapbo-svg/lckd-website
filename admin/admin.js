@@ -1575,6 +1575,7 @@
         (state.auth && state.auth.google ? ' Sign in with Google to put your own name on what you do.' : '') + '</p>';
       if (state.auth && state.auth.google) html += '<a class="sbtn solid" href="/api/admin/auth/google">Sign in with Google</a>';
     }
+    if (coach) html += '<a class="sbtn" href="/admin/guide/">Staff guide</a>';
     // until the card is live, only the owner has it
     if (me.role === 'owner' || (state.loy && state.loy.d && state.loy.d.active)) html += '<a class="sbtn" href="/admin/loyalty/">Loyalty card</a>';
     html += '<button type="button" class="sbtn" data-signout>Sign out</button>';

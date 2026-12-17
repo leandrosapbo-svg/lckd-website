@@ -1,7 +1,7 @@
 // "Sign in with Google" for the coaches (OpenID Connect, authorization-code flow, done server side).
 //
 //   GET /api/admin/auth/options           what the login page may offer: { google, password }
-//   GET /api/admin/auth/google            sends the browser to Google
+//   GET /api/admin/auth/google            sends the browser to Google  (?next=guide: come back to the staff guide)
 //   GET /api/admin/auth/google/callback   Google sends the browser back here with a one-time code
 //
 // Variables (Cloudflare > Worker > Settings > Variables and Secrets):
@@ -65,7 +65,9 @@ export async function onRequestStart({ request, env }) {
   url.searchParams.set('state', state);
   url.searchParams.set('nonce', nonce);
   url.searchParams.set('prompt', 'select_account'); // lets a coach with several Google accounts pick the right one
-  return redirect(url.toString(), [stateCookie(request, state + '.' + nonce, 600)]);
+  // the only other place a sign-in may return to is the staff guide (a fixed address, never one taken from the link)
+  const next = new URL(request.url).searchParams.get('next') === 'guide' ? '.guide' : '';
+  return redirect(url.toString(), [stateCookie(request, state + '.' + nonce + next, 600)]);
 }
 
 export function decodeJwtPayload(token) {
@@ -100,7 +102,7 @@ export async function onRequestCallback({ request, env }, fetchImpl) {
 
     // the state in the link must be the one we put in the cookie when the sign-in started
     const m = (request.headers.get('Cookie') || '').match(new RegExp('(?:^|;\\s*)' + STATE_COOKIE + '=([^;]+)'));
-    const [cState, cNonce] = m ? m[1].split('.') : [];
+    const [cState, cNonce, cNext] = m ? m[1].split('.') : [];
     const state = url.searchParams.get('state') || '', code = url.searchParams.get('code') || '';
     if (!cState || !cNonce || !state || !code || !safeEqual(enc.encode(cState), enc.encode(state))) return back('expired', [clear]);
 
@@ -122,7 +124,7 @@ export async function onRequestCallback({ request, env }, fetchImpl) {
     if (!coach || !coach.active) return back('notallowed', [clear]);
 
     await touchCoach(env, who.email, who.name);
-    return redirect('/admin/', [await sessionCookie(request, env, { email: who.email, name: who.name || coach.name }), clear]);
+    return redirect(cNext === 'guide' ? '/admin/guide/' : '/admin/', [await sessionCookie(request, env, { email: who.email, name: who.name || coach.name }), clear]);
   } catch (e) {
     return back('failed', [clear]);
   }

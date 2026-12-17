@@ -16,6 +16,7 @@
 //   /api/you/*                 LCKD Track, the members' web app at lckd.qa/you (routes/you.js)
 //   /api/admin/track/*         LCKD Track, the coaches' side (routes/track.js)
 //   GET  /api/admin/tv         first names + badges of the students booked in a class, for the studio TV picture (needs the ingest token)
+//   GET/POST /api/admin/guide*  the staff training guide at lckd.qa/admin/guide: lessons, quizzes, who did it (routes/guide.js)
 
 import { json } from './lib/auth.js';
 import { onRequestPost as login } from './routes/login.js';
@@ -33,6 +34,14 @@ import { onRequestGet as loyaltyGet, onRequestPost as loyaltyPost } from './rout
 import { wrongAddressRedirect } from './lib/origin.js';
 import { youRoute } from './routes/you.js';
 import { trackRoute } from './routes/track.js';
+import { guideRoute } from './routes/guide.js';
+
+// true for a direct visit to a guide picture, however the address is spelled
+function guidePicture(pathname) {
+  let p = pathname;
+  try { p = decodeURIComponent(pathname); } catch (e) { /* leave it as it came */ }
+  return p.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase().startsWith('/admin/guide/img/');
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -42,6 +51,9 @@ export default {
     const wrong = wrongAddressRedirect(request, env);
     if (wrong) return wrong;
 
+    // The pictures inside the staff guide are only handed out by the API, to signed-in staff (routes/guide.js).
+    if (guidePicture(pathname)) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+
     // Anything that is not the admin API is the normal website: serve it untouched.
     if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
@@ -49,6 +61,7 @@ export default {
     try {
       if (pathname.startsWith('/api/you/')) return await youRoute(c, pathname);
       if (pathname.startsWith('/api/admin/track/')) return await trackRoute(c, pathname);
+      if (pathname === '/api/admin/guide' || pathname.startsWith('/api/admin/guide/')) return await guideRoute(c, pathname);
       if (pathname === '/api/admin/ingest') return await ingest(c);
       if (pathname === '/api/admin/login') return request.method === 'POST' ? await login(c) : json({ error: 'Method not allowed.' }, 405);
       if (pathname === '/api/admin/logout') return request.method === 'POST' ? await logout(c) : json({ error: 'Method not allowed.' }, 405);

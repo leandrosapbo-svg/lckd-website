@@ -252,6 +252,20 @@ const SCHEMA = [
     undone_by TEXT
   )`,
   'CREATE INDEX IF NOT EXISTS loy_given_by_pid ON loy_given (pid, reward)',
+
+  // ---- The staff training guide (lib/guide.js, routes/guide.js) ----
+  // One row per person per lesson: how many times they sent the quiz, how many they got right the first time, and when
+  // they first passed it (every answer right).
+  `CREATE TABLE IF NOT EXISTS training_progress (
+    email TEXT NOT NULL,
+    lesson TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    first_right INTEGER NOT NULL DEFAULT 0,
+    questions INTEGER NOT NULL DEFAULT 0,
+    passed_at TEXT,
+    last_at TEXT NOT NULL,
+    PRIMARY KEY (email, lesson)
+  )`,
 ];
 
 export function hasDb(env) {
