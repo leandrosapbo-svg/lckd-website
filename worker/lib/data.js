@@ -74,7 +74,7 @@ export function dohaToday() {
   return o.year + '-' + o.month + '-' + o.day;
 }
 
-function dohaMinutes() {
+export function dohaMinutes() {
   let h = 0, m = 0;
   new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Qatar', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date()).forEach((p) => {
